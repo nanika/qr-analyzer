@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { ModuleRole, QRAnalysisResult } from '../../core/types';
 import { ROLE_COLORS } from '../MatrixCanvas';
 
@@ -6,11 +7,12 @@ interface DotQualityTabProps {
 }
 
 export function DotQualityTab({ analysis }: DotQualityTabProps) {
+  const { t } = useTranslation();
   const q = analysis.quality;
   if (!q) {
     return (
       <div className="empty-state">
-        QRコードが検出されていないため品質データを計算できません。
+        {t('dotQuality.empty')}
       </div>
     );
   }
@@ -26,9 +28,9 @@ export function DotQualityTab({ analysis }: DotQualityTabProps) {
       {/* Overall Grade & Dot Counts */}
       <div className="section-block">
         <div className="section-heading">
-          <span>3値ドットパターン集計</span>
+          <span>{t('dotQuality.summaryHeading')}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            簡易総合グレード
+            {t('dotQuality.overallGrade')}
             <span className={`grade-chip grade-${q.overallGrade}`}>{q.overallGrade}</span>
           </span>
         </div>
@@ -37,42 +39,50 @@ export function DotQualityTab({ analysis }: DotQualityTabProps) {
           <div
             className="bar-seg"
             style={{ width: `${q.dotCounts.blackRatio * 100}%`, background: '#0f172a' }}
-            title={`黒: ${q.dotCounts.black}`}
+            title={t('status.black', { count: q.dotCounts.black })}
           />
           <div
             className="bar-seg"
             style={{ width: `${q.dotCounts.ambiguousRatio * 100}%`, background: '#f59e0b' }}
-            title={`不明瞭: ${q.dotCounts.ambiguous}`}
+            title={t('status.ambiguous', { count: q.dotCounts.ambiguous })}
           />
           <div
             className="bar-seg"
             style={{ width: `${q.dotCounts.whiteRatio * 100}%`, background: '#e2e8f0' }}
-            title={`白: ${q.dotCounts.white}`}
+            title={t('status.white', { count: q.dotCounts.white })}
           />
         </div>
 
         <div className="kv-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <div className="kv-item">
-            <div className="kv-label">黒 (1)</div>
+            <div className="kv-label">{t('dotQuality.blackLabel')}</div>
             <div className="kv-value">{q.dotCounts.black}</div>
-            <div className="kv-sub">{(q.dotCounts.blackRatio * 100).toFixed(1)}% (平均輝度 {q.blackMean.toFixed(0)})</div>
+            <div className="kv-sub">
+              {(q.dotCounts.blackRatio * 100).toFixed(1)}% ({t('dotQuality.meanLuma', { value: q.blackMean.toFixed(0) })})
+            </div>
           </div>
           <div className="kv-item" style={{ borderColor: q.dotCounts.ambiguous > 0 ? 'var(--warn-border)' : undefined }}>
-            <div className="kv-label" style={{ color: q.dotCounts.ambiguous > 0 ? '#92400e' : undefined }}>不明瞭 (?)</div>
-            <div className="kv-value" style={{ color: q.dotCounts.ambiguous > 0 ? '#b45309' : undefined }}>{q.dotCounts.ambiguous}</div>
+            <div className="kv-label" style={{ color: q.dotCounts.ambiguous > 0 ? '#92400e' : undefined }}>
+              {t('dotQuality.ambiguousLabel')}
+            </div>
+            <div className="kv-value" style={{ color: q.dotCounts.ambiguous > 0 ? '#b45309' : undefined }}>
+              {q.dotCounts.ambiguous}
+            </div>
             <div className="kv-sub">{(q.dotCounts.ambiguousRatio * 100).toFixed(2)}%</div>
           </div>
           <div className="kv-item">
-            <div className="kv-label">白 (0)</div>
+            <div className="kv-label">{t('dotQuality.whiteLabel')}</div>
             <div className="kv-value">{q.dotCounts.white}</div>
-            <div className="kv-sub">{(q.dotCounts.whiteRatio * 100).toFixed(1)}% (平均輝度 {q.whiteMean.toFixed(0)})</div>
+            <div className="kv-sub">
+              {(q.dotCounts.whiteRatio * 100).toFixed(1)}% ({t('dotQuality.meanLuma', { value: q.whiteMean.toFixed(0) })})
+            </div>
           </div>
         </div>
       </div>
 
       {/* Luminance Histogram with Threshold + Ambiguity Band */}
       <div className="section-block">
-        <h3 className="section-heading">モジュール輝度ヒストグラム (0=黒 〜 255=白)</h3>
+        <h3 className="section-heading">{t('dotQuality.histogramHeading')}</h3>
         <div className="histogram-wrap">
           <svg viewBox="0 0 256 76" style={{ width: '100%', height: 96, display: 'block' }}>
             {/* Ambiguity band */}
@@ -97,27 +107,27 @@ export function DotQualityTab({ analysis }: DotQualityTabProps) {
             })}
             {/* Global Otsu threshold line */}
             <line x1={thr} y1={0} x2={thr} y2={66} stroke="#0f4c81" strokeWidth={1.2} strokeDasharray="2 2" />
-            <text x={4} y={74} fontSize={7} fill="#64748b" fontFamily="monospace">0 (黒)</text>
-            <text x={Math.min(200, Math.max(40, thr - 14))} y={74} fontSize={7} fill="#0f4c81" fontFamily="monospace">
+            <text x={4} y={74} fontSize={7} fill="#64748b" fontFamily="monospace">{t('dotQuality.axisBlack')}</text>
+            <text x={Math.min(196, Math.max(44, thr - 14))} y={74} fontSize={7} fill="#0f4c81" fontFamily="monospace">
               T={Math.round(thr)}
             </text>
-            <text x={224} y={74} fontSize={7} fill="#64748b" fontFamily="monospace">255 (白)</text>
+            <text x={212} y={74} fontSize={7} fill="#64748b" fontFamily="monospace">{t('dotQuality.axisWhite')}</text>
           </svg>
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-          橙色の帯が「不明瞭」判定マージン幅 (±{margin})。左下のスライダーで即時調整できます。
+          {t('dotQuality.histogramHint', { margin })}
         </div>
       </div>
 
       {/* ISO-inspired Quality Metrics */}
       <div className="section-block">
-        <h3 className="section-heading">品質診断指標 (ISO/IEC 15415 参考)</h3>
+        <h3 className="section-heading">{t('dotQuality.metricsHeading')}</h3>
         <table className="data-table">
           <thead>
             <tr>
-              <th>項目</th>
-              <th>実測値</th>
-              <th>評価</th>
+              <th>{t('dotQuality.metricCol')}</th>
+              <th>{t('dotQuality.measuredCol')}</th>
+              <th>{t('dotQuality.gradeCol')}</th>
             </tr>
           </thead>
           <tbody>
@@ -139,14 +149,14 @@ export function DotQualityTab({ analysis }: DotQualityTabProps) {
 
       {/* Role-based damage table */}
       <div className="section-block">
-        <h3 className="section-heading">機能領域ごとの不明瞭・訂正セル内訳</h3>
+        <h3 className="section-heading">{t('dotQuality.roleTableHeading')}</h3>
         <table className="data-table">
           <thead>
             <tr>
-              <th>領域</th>
-              <th>総セル</th>
-              <th>不明瞭</th>
-              <th>RS/BCH訂正</th>
+              <th>{t('dotQuality.roleCol')}</th>
+              <th>{t('dotQuality.totalCol')}</th>
+              <th>{t('dotQuality.ambiguousCol')}</th>
+              <th>{t('dotQuality.correctedCol')}</th>
             </tr>
           </thead>
           <tbody>

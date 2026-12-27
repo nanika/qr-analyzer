@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Check, Copy, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { QRAnalysisResult } from '../../core/types';
 import { EC_LEVEL_INFO, MASK_FORMULAS } from '../../core/qr/tables';
@@ -8,6 +9,7 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ analysis }: OverviewTabProps) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const text = analysis.bitstream?.primaryText ?? '';
 
@@ -32,12 +34,12 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
       <div className="section-block">
         <div className="section-heading">
           <span>
-            格納データ {payload ? `— ${payload.schemaLabel}` : ''}
+            {t('overview.payloadHeading')} {payload ? `— ${payload.schemaLabel}` : ''}
           </span>
           {text && (
             <button type="button" className="btn btn-sm" onClick={handleCopy}>
               {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? 'コピー済' : 'コピー'}
+              {copied ? t('overview.copied') : t('overview.copy')}
             </button>
           )}
         </div>
@@ -46,8 +48,8 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
         ) : (
           <div className="decoded-box" style={{ color: 'var(--text-muted)' }}>
             {analysis.stage === 'failed-detection'
-              ? 'QRコードを検出できなかったためデータはありません。'
-              : '復号未完了のため確定文字列を表示できません（ドット品質・構造タブで部分解析を確認できます）。'}
+              ? t('overview.noDataFailedDetection')
+              : t('overview.noDataPartial')}
           </div>
         )}
       </div>
@@ -55,7 +57,7 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
       {/* Parsed Schema Fields */}
       {payload && payload.fields.length > 0 && (
         <div className="section-block">
-          <h3 className="section-heading">構造化フィールド展開</h3>
+          <h3 className="section-heading">{t('overview.structuredFields')}</h3>
           <table className="data-table">
             <tbody>
               {payload.fields.map((f, i) => (
@@ -77,7 +79,7 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
               {payload.findings.some((f) => f.severity === 'danger' || f.severity === 'warning')
                 ? <ShieldAlert size={13} />
                 : <ShieldCheck size={13} />}
-              セキュリティ・文字検査
+              {t('overview.securityHeading')}
             </span>
           </h3>
           {payload.findings.map((f, i) => (
@@ -90,10 +92,10 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
             <table className="data-table" style={{ marginTop: 8 }}>
               <thead>
                 <tr>
-                  <th>位置</th>
-                  <th>コード</th>
-                  <th>種別</th>
-                  <th>説明</th>
+                  <th>{t('overview.specialChars.index')}</th>
+                  <th>{t('overview.specialChars.codePoint')}</th>
+                  <th>{t('overview.specialChars.category')}</th>
+                  <th>{t('overview.specialChars.name')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -113,34 +115,41 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
 
       {/* Core Metadata */}
       <div className="section-block">
-        <h3 className="section-heading">基本メタデータ (ISO/IEC 18004)</h3>
+        <h3 className="section-heading">{t('overview.metadataHeading')}</h3>
         <div className="kv-grid">
           <div className="kv-item">
-            <div className="kv-label">シンボル種別 / バージョン</div>
+            <div className="kv-label">{t('overview.symbolVersion')}</div>
             <div className="kv-value">
-              {analysis.version ? `Model 2 · V${analysis.version}` : '未確定'}
+              {analysis.version ? `Model 2 · V${analysis.version}` : t('overview.undetermined')}
             </div>
             <div className="kv-sub">
               {analysis.dimension > 0
-                ? `${analysis.dimension} × ${analysis.dimension} モジュール (${analysis.dimension * analysis.dimension} ドット)`
+                ? t('overview.modulesDots', {
+                    dim: analysis.dimension,
+                    total: analysis.dimension * analysis.dimension,
+                  })
                 : '-'}
             </div>
           </div>
 
           <div className="kv-item">
-            <div className="kv-label">誤り訂正レベル</div>
-            <div className="kv-value">{ecInfo ? ecInfo.label : '未確定'}</div>
+            <div className="kv-label">{t('overview.ecLevel')}</div>
+            <div className="kv-value">{ecInfo ? ecInfo.label : t('overview.undetermined')}</div>
             <div className="kv-sub">
               {ecInfo
-                ? `復元目安 ${ecInfo.approxRecovery} · 訂正 ${analysis.totalCorrectedCodewords}/${analysis.totalErrorCapacity} CW`
+                ? t('overview.ecRecoverySub', {
+                    approx: ecInfo.approxRecovery,
+                    corrected: analysis.totalCorrectedCodewords,
+                    capacity: analysis.totalErrorCapacity,
+                  })
                 : '-'}
             </div>
           </div>
 
           <div className="kv-item">
-            <div className="kv-label">マスクパターン</div>
+            <div className="kv-label">{t('overview.maskPattern')}</div>
             <div className="kv-value">
-              {analysis.maskPattern !== undefined ? `Pattern #${analysis.maskPattern}` : '未確定'}
+              {analysis.maskPattern !== undefined ? `Pattern #${analysis.maskPattern}` : t('overview.undetermined')}
             </div>
             <div className="kv-sub mono" style={{ fontSize: 10 }}>
               {analysis.maskPattern !== undefined ? MASK_FORMULAS[analysis.maskPattern] : '-'}
@@ -148,7 +157,7 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
           </div>
 
           <div className="kv-item">
-            <div className="kv-label">容量利用率</div>
+            <div className="kv-label">{t('overview.capacityUsage')}</div>
             <div className="kv-value">
               {analysis.bitstream
                 ? `${(analysis.bitstream.utilizationRatio * 100).toFixed(1)}%`
@@ -163,9 +172,10 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
 
           {fmt && (
             <div className="kv-item">
-              <div className="kv-label">Format Info BCH(15,5)</div>
+              <div className="kv-label">{t('overview.formatInfo')}</div>
               <div className="kv-value">
-                {fmt.valid ? '正常' : '破損'} {fmt.copiesMatch ? '(A=B一致)' : '(A≠B修復済)'}
+                {fmt.valid ? t('overview.valid') : t('overview.corrupted')}{' '}
+                {fmt.copiesMatch ? t('overview.copiesMatch') : t('overview.copiesRepaired')}
               </div>
               <div className="kv-sub mono" style={{ fontSize: 10 }}>
                 A:{fmt.rawBinaryA} (d={fmt.hammingDistanceA})
@@ -176,43 +186,53 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
           )}
 
           <div className="kv-item">
-            <div className="kv-label">Version Info BCH(18,6)</div>
+            <div className="kv-label">{t('overview.versionInfo')}</div>
             <div className="kv-value">
               {ver?.applicable
-                ? `${ver.valid ? '正常' : '破損'} (V${ver.version})`
-                : '対象外 (V1–V6)'}
+                ? `${ver.valid ? t('overview.valid') : t('overview.corrupted')} (V${ver.version})`
+                : t('overview.versionNotApplicable')}
             </div>
             <div className="kv-sub mono" style={{ fontSize: 10 }}>
               {ver?.applicable
-                ? `A/B一致: ${ver.copiesMatch ? 'はい' : 'いいえ'} (dA=${ver.hammingDistanceA}, dB=${ver.hammingDistanceB})`
-                : 'Version 7 以上で付与されます'}
+                ? t('overview.versionMatchSub', {
+                    match: ver.copiesMatch ? t('overview.yes') : t('overview.no'),
+                    dA: ver.hammingDistanceA,
+                    dB: ver.hammingDistanceB,
+                  })
+                : t('overview.versionApplicableNote')}
             </div>
           </div>
 
           <div className="kv-item">
-            <div className="kv-label">検出方式 / 補正フラグ</div>
+            <div className="kv-label">{t('overview.detectionMethod')}</div>
             <div className="kv-value" style={{ fontSize: 12 }}>
               {analysis.detection?.method === 'jsqr-fallback'
-                ? '高精度角点ロック'
+                ? t('overview.methodJsqr')
                 : analysis.detection?.method === 'custom-finder'
-                  ? 'Finder 1:1:3:1:1 検出'
-                  : '合成マトリクス'}
+                  ? t('overview.methodCustom')
+                  : t('overview.methodSynthetic')}
             </div>
             <div className="kv-sub">
-              反転: {analysis.detection?.inverted ? 'はい' : 'いいえ'} / ミラー:{' '}
-              {analysis.detection?.mirrored ? 'はい' : 'いいえ'}
+              {t('overview.flagsSub', {
+                inverted: analysis.detection?.inverted ? t('overview.yes') : t('overview.no'),
+                mirrored: analysis.detection?.mirrored ? t('overview.yes') : t('overview.no'),
+              })}
             </div>
           </div>
 
           <div className="kv-item">
-            <div className="kv-label">推定モジュール幅 / 解析時間</div>
+            <div className="kv-label">{t('overview.moduleWidthTime')}</div>
             <div className="kv-value">
               {analysis.detection
                 ? `${analysis.detection.estimatedModuleSizePx.toFixed(1)} px`
                 : '-'}
             </div>
             <div className="kv-sub">
-              元画像 {analysis.imageWidth}×{analysis.imageHeight} · {analysis.elapsedMs.toFixed(1)} ms
+              {t('overview.imageSizeTime', {
+                w: analysis.imageWidth,
+                h: analysis.imageHeight,
+                ms: analysis.elapsedMs.toFixed(1),
+              })}
             </div>
           </div>
         </div>
@@ -221,7 +241,7 @@ export function OverviewTab({ analysis }: OverviewTabProps) {
       {/* Warnings */}
       {analysis.warnings.length > 0 && (
         <div className="section-block">
-          <h3 className="section-heading">解析メッセージ</h3>
+          <h3 className="section-heading">{t('overview.warningsHeading')}</h3>
           {analysis.warnings.map((w, i) => (
             <div key={i} className="finding-item warning">
               <div className="finding-detail">{w}</div>

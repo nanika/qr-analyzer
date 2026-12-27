@@ -1,7 +1,7 @@
 {
-  "name": "QR Deep Inspector — QRコード解析ツール",
+  "name": "QR Deep Inspector — QR Code Analyzer",
   "short_name": "QR Inspector",
-  "description": "ドットパターン3値解析・ISO/IEC 18004構造分解・RS誤り訂正可視化アプリ",
+  "description": "3-state dot analysis, ISO/IEC 18004 structure decomposition, and Reed-Solomon error correction visualizer",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

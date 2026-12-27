@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { QRAnalysisResult } from '../../core/types';
 import { evaluateMask } from '../../core/qr/tables';
 
@@ -34,10 +35,12 @@ function MiniMaskPattern({ mask }: { mask: number }) {
 }
 
 export function MaskTab({ analysis }: MaskTabProps) {
+  const { t } = useTranslation();
+
   if (analysis.maskPenalties.length === 0) {
     return (
       <div className="empty-state">
-        マスク評価データがありません。
+        {t('mask.empty')}
       </div>
     );
   }
@@ -49,10 +52,12 @@ export function MaskTab({ analysis }: MaskTabProps) {
     <div>
       <div className="section-block">
         <div className="section-heading">
-          <span>マスクパターン 8種プレビュー</span>
+          <span>{t('mask.previewHeading')}</span>
           {actual && (
             <span className={`badge ${actual.isOptimal ? 'badge-ok' : 'badge-neutral'}`}>
-              実適用 #{actual.mask} {actual.isOptimal ? '(最適)' : `(最小スコアは #${optimal?.mask})`}
+              {actual.isOptimal
+                ? t('mask.actualOptimal', { mask: actual.mask })
+                : t('mask.actualSuboptimal', { mask: actual.mask, optimal: optimal?.mask ?? '?' })}
             </span>
           )}
         </div>
@@ -76,26 +81,26 @@ export function MaskTab({ analysis }: MaskTabProps) {
       </div>
 
       <div className="section-block">
-        <h3 className="section-heading">ISO/IEC 18004 ペナルティスコア比較 (低いほど良好)</h3>
+        <h3 className="section-heading">{t('mask.tableHeading')}</h3>
         <div style={{ overflowX: 'auto' }}>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Mask</th>
-                <th>R1<br />(連続)</th>
-                <th>R2<br />(2×2)</th>
-                <th>R3<br />(疑似Finder)</th>
-                <th>R4<br />(黒比率)</th>
-                <th>合計</th>
-                <th>黒率</th>
+                <th>{t('mask.colMask')}</th>
+                <th style={{ whiteSpace: 'pre-line' }}>{t('mask.colR1')}</th>
+                <th style={{ whiteSpace: 'pre-line' }}>{t('mask.colR2')}</th>
+                <th style={{ whiteSpace: 'pre-line' }}>{t('mask.colR3')}</th>
+                <th style={{ whiteSpace: 'pre-line' }}>{t('mask.colR4')}</th>
+                <th>{t('mask.colTotal')}</th>
+                <th>{t('mask.colDarkRatio')}</th>
               </tr>
             </thead>
             <tbody>
               {analysis.maskPenalties.map((m) => (
                 <tr key={m.mask} className={m.isActual ? 'highlight-row' : undefined}>
                   <td className="mono" style={{ whiteSpace: 'nowrap', fontWeight: m.isActual ? 700 : 400 }}>
-                    #{m.mask} {m.isActual && <span className="badge badge-neutral">使用</span>}
-                    {m.isOptimal && <span className="badge badge-ok" style={{ marginLeft: 3 }}>最小</span>}
+                    #{m.mask} {m.isActual && <span className="badge badge-neutral">{t('mask.badgeUsed')}</span>}
+                    {m.isOptimal && <span className="badge badge-ok" style={{ marginLeft: 3 }}>{t('mask.badgeOptimal')}</span>}
                   </td>
                   <td className="mono">{m.rule1}</td>
                   <td className="mono">{m.rule2}</td>
@@ -109,7 +114,7 @@ export function MaskTab({ analysis }: MaskTabProps) {
           </table>
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
-          ※ エンコーダによっては独自ヒューリスティックで最小スコア以外のマスクを選ぶことがあります。
+          {t('mask.footnote')}
         </div>
       </div>
     </div>

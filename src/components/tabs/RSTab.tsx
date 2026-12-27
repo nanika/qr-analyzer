@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { FlaskConical } from 'lucide-react';
 import type { ErasureSimulationResult, QRAnalysisResult } from '../../core/types';
 
@@ -18,10 +19,12 @@ export function RSTab({
   onErasureThresholdChange,
   erasureResult,
 }: RSTabProps) {
+  const { t } = useTranslation();
+
   if (analysis.rsBlocks.length === 0) {
     return (
       <div className="empty-state">
-        Reed-Solomon ブロック情報がありません。
+        {t('rs.empty')}
       </div>
     );
   }
@@ -36,9 +39,12 @@ export function RSTab({
       {/* Overall Capacity Bar */}
       <div className="section-block">
         <div className="section-heading">
-          <span>Reed-Solomon 誤り訂正 (GF(2⁸), 0x11D)</span>
+          <span>{t('rs.heading')}</span>
           <span className="mono" style={{ fontSize: 11 }}>
-            実訂正 {analysis.totalCorrectedCodewords} / 限界 {analysis.totalErrorCapacity} CW
+            {t('rs.correctedSummary', {
+              corrected: analysis.totalCorrectedCodewords,
+              capacity: analysis.totalErrorCapacity,
+            })}
           </span>
         </div>
         <div className="stacked-bar" style={{ height: 14, marginBottom: 6 }}>
@@ -51,22 +57,23 @@ export function RSTab({
           />
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-          修復されたモジュール数: <strong className="mono">{analysis.totalCorrectedBits}</strong> ドット
-          {analysis.totalCorrectedBits > 0 && '（「RS訂正 Diff」レイヤーで赤枠表示されます）'}
+          {t('rs.repairedBitsPrefix')} <strong className="mono">{analysis.totalCorrectedBits}</strong>{' '}
+          {t('rs.repairedBitsUnit', { count: analysis.totalCorrectedBits })}
+          {analysis.totalCorrectedBits > 0 && t('rs.repairedBitsHint')}
         </div>
       </div>
 
       {/* Block Breakdown Table */}
       <div className="section-block">
-        <h3 className="section-heading">ブロック分割・復号結果 ({analysis.rsBlocks.length} ブロック)</h3>
+        <h3 className="section-heading">{t('rs.blocksHeading', { count: analysis.rsBlocks.length })}</h3>
         <table className="data-table">
           <thead>
             <tr>
-              <th>Blk</th>
-              <th>Grp</th>
-              <th>データ/EC</th>
-              <th>誤り数/限界</th>
-              <th>状態</th>
+              <th>{t('rs.colBlock')}</th>
+              <th>{t('rs.colGroup')}</th>
+              <th>{t('rs.colDataEc')}</th>
+              <th>{t('rs.colErrors')}</th>
+              <th>{t('rs.colStatus')}</th>
             </tr>
           </thead>
           <tbody>
@@ -81,12 +88,12 @@ export function RSTab({
                 <td>
                   {b.success ? (
                     b.hasErrors ? (
-                      <span className="badge badge-warn">訂正済</span>
+                      <span className="badge badge-warn">{t('rs.statusCorrected')}</span>
                     ) : (
-                      <span className="badge badge-ok">無誤り</span>
+                      <span className="badge badge-ok">{t('rs.statusClean')}</span>
                     )
                   ) : (
-                    <span className="badge badge-err">不能</span>
+                    <span className="badge badge-err">{t('rs.statusFailed')}</span>
                   )}
                 </td>
               </tr>
@@ -98,7 +105,7 @@ export function RSTab({
       {/* Detailed Syndromes & Error Corrections */}
       {analysis.rsBlocks.some((b) => b.hasErrors) && (
         <div className="section-block">
-          <h3 className="section-heading">シンドローム &amp; 訂正詳細</h3>
+          <h3 className="section-heading">{t('rs.syndromesHeading')}</h3>
           <div className="segment-list">
             {analysis.rsBlocks
               .filter((b) => b.hasErrors)
@@ -107,15 +114,17 @@ export function RSTab({
                   <div className="segment-top">
                     <strong className="mono">Block #{b.blockIndex}</strong>
                     <span className={`badge ${b.success ? 'badge-warn' : 'badge-err'}`}>
-                      {b.success ? `${b.errorCount} バイト訂正` : b.uncorrectableReason ?? '復号失敗'}
+                      {b.success
+                        ? t('rs.bytesFixed', { count: b.errorCount })
+                        : b.uncorrectableReason ?? t('rs.decodeFailed')}
                     </span>
                   </div>
                   <div className="segment-bits" style={{ marginBottom: 4 }}>
-                    シンドローム S: [{b.syndromes.map((s) => s.toString(16).toUpperCase().padStart(2, '0')).join(' ')}]
+                    {t('rs.syndromesPrefix')} [{b.syndromes.map((s) => s.toString(16).toUpperCase().padStart(2, '0')).join(' ')}]
                   </div>
                   {b.errorPositions.length > 0 && (
                     <div className="segment-bits">
-                      訂正箇所:{' '}
+                      {t('rs.positionsPrefix')}{' '}
                       {b.errorPositions
                         .map(
                           (pos, idx) =>
@@ -135,7 +144,7 @@ export function RSTab({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
           <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
             <FlaskConical size={14} style={{ color: 'var(--accent)' }} />
-            イレイジャ（消失）復号シミュレーション
+            {t('rs.erasureTitle')}
           </strong>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
             <input
@@ -143,18 +152,17 @@ export function RSTab({
               checked={erasureEnabled}
               onChange={(e) => onToggleErasure(e.target.checked)}
             />
-            ビューアに消失枠表示
+            {t('rs.erasureToggle')}
           </label>
         </div>
 
         <p style={{ margin: '0 0 8px', fontSize: 11.5, color: 'var(--text-secondary)' }}>
-          「不明瞭」ドットを含むコードワードを既知の消失（Erasure）として扱い、
-          未知誤りの2倍の効率（2e + s ≤ EC数）で RS 復号を試みます。
+          {t('rs.erasureDesc')}
         </p>
 
         <div className="slider-group" style={{ marginBottom: 10 }}>
           <label>
-            <span>消失扱い条件（1バイト内の不明瞭ドット数 ≥）</span>
+            <span>{t('rs.erasureThresholdLabel')}</span>
             <span className="mono">{erasureThreshold} / 8 bit</span>
           </label>
           <input
@@ -170,11 +178,11 @@ export function RSTab({
           <div style={{ fontSize: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <span>
-                消失指定: <strong className="mono">{erasureResult.totalErasedCodewords}</strong> CW
-                {' '}(各ブロック: [{erasureResult.erasedCodewordsPerBlock.join(', ')}])
+                {t('rs.erasureCountPrefix')} <strong className="mono">{erasureResult.totalErasedCodewords}</strong> CW{' '}
+                {t('rs.erasurePerBlock', { list: erasureResult.erasedCodewordsPerBlock.join(', ') })}
               </span>
               <span className={`badge ${erasureResult.allBlocksDecoded ? 'badge-ok' : 'badge-err'}`}>
-                {erasureResult.allBlocksDecoded ? '復号成功' : '消失/誤り超過'}
+                {erasureResult.allBlocksDecoded ? t('rs.erasureSuccess') : t('rs.erasureExceeded')}
               </span>
             </div>
             {erasureResult.allBlocksDecoded && erasureResult.decodedTextPreview && (

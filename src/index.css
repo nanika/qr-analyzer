@@ -1094,3 +1094,26 @@ dialog.modal-dialog::backdrop {
   padding: 11px 12px;
   margin-top: 12px;
 }
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.lang-toggle .btn-sm {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 7px;
+  font-weight: 600;
+}
+
+.lang-toggle .btn-sm.btn-active {
+  background: var(--bg-surface);
+  border-color: var(--accent);
+  color: var(--accent);
+}

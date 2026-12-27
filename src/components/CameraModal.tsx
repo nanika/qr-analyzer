@@ -1,23 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Camera, RefreshCw, X } from 'lucide-react';
 import { estimateSharpness, rgbaToGray } from '../core/image/preprocess';
 
 interface CameraModalProps {
   onClose: () => void;
-  onCapture: (imageData: ImageData, dataUrl: string, label: string) => void;
+  onCapture: (imageData: ImageData, dataUrl: string, capturedAt: Date) => void;
 }
 
+type CameraError =
+  | { kind: 'unavailableApi' }
+  | { kind: 'startFailed'; message: string }
+  | { kind: 'accessDenied' };
+
 export function CameraModal({ onClose, onCapture }: CameraModalProps) {
+  const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CameraError | null>(null);
   const [sharpness, setSharpness] = useState<number>(0);
 
   useEffect(() => {
     let active = true;
     const stopStream = () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current?.getTracks().forEach((tTrack) => tTrack.stop());
       streamRef.current = null;
     };
 
@@ -25,7 +32,7 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
       stopStream();
       setError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('このブラウザまたは接続環境 (HTTP) ではカメラAPIが利用できません。画像ファイル指定をお試しください。');
+        setError({ kind: 'unavailableApi' });
         return;
       }
       try {
@@ -34,7 +41,7 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
           audio: false,
         });
         if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((tTrack) => tTrack.stop());
           return;
         }
         streamRef.current = stream;
@@ -45,8 +52,8 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
       } catch (err) {
         setError(
           err instanceof Error
-            ? `カメラを起動できませんでした: ${err.message}`
-            : 'カメラへのアクセスが拒否されました。'
+            ? { kind: 'startFailed', message: err.message }
+            : { kind: 'accessDenied' }
         );
       }
     };
@@ -76,6 +83,14 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
     };
   }, [facing]);
 
+  const errorMessage = !error
+    ? null
+    : error.kind === 'unavailableApi'
+      ? t('camera.unavailableApi')
+      : error.kind === 'startFailed'
+        ? t('camera.startFailed', { message: error.message })
+        : t('camera.accessDenied');
+
   const handleCapture = () => {
     const v = videoRef.current;
     if (!v || v.videoWidth === 0) return;
@@ -87,31 +102,36 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
     ctx.drawImage(v, 0, 0);
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/png');
-    onCapture(imageData, dataUrl, `カメラ撮影 (${new Date().toLocaleTimeString('ja-JP')})`);
+    onCapture(imageData, dataUrl, new Date());
     onClose();
   };
 
-  const sharpLabel = sharpness > 450 ? '鮮明' : sharpness > 160 ? '標準' : 'ぼけ注意';
+  const sharpLabel =
+    sharpness > 450
+      ? t('camera.sharpnessSharp')
+      : sharpness > 160
+        ? t('camera.sharpnessNormal')
+        : t('camera.sharpnessBlurry');
   const sharpClass = sharpness > 450 ? 'badge-ok' : sharpness > 160 ? 'badge-neutral' : 'badge-warn';
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="カメラ撮影">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t('camera.dialogAria')}>
       <div className="modal-card">
         <div className="panel-header">
           <div className="panel-title">
             <Camera size={15} />
-            カメラで QR コードを撮影
+            {t('camera.title')}
           </div>
-          <button type="button" className="btn btn-sm btn-icon" onClick={onClose} aria-label="閉じる">
+          <button type="button" className="btn btn-sm btn-icon" onClick={onClose} aria-label={t('camera.closeAria')}>
             <X size={15} />
           </button>
         </div>
 
         <div className="camera-viewport">
-          {error ? (
+          {errorMessage ? (
             <div style={{ padding: 24, color: '#f8fafc', textAlign: 'center', marginTop: '20%' }}>
-              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>カメラを利用できません</p>
-              <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>{error}</p>
+              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{t('camera.unavailableTitle')}</p>
+              <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>{errorMessage}</p>
             </div>
           ) : (
             <>
@@ -129,11 +149,11 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
               onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
             >
               <RefreshCw size={13} />
-              カメラ切替
+              {t('camera.switchCamera')}
             </button>
             {!error && (
               <span className={`badge ${sharpClass}`}>
-                鮮鋭度: {sharpLabel} ({sharpness})
+                {t('camera.sharpnessLabel', { label: sharpLabel, value: sharpness })}
               </span>
             )}
           </div>
@@ -144,7 +164,7 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
             disabled={!!error}
           >
             <Camera size={14} />
-            撮影して解析
+            {t('camera.captureAndAnalyze')}
           </button>
         </div>
       </div>

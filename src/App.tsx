@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Activity,
   Binary,
@@ -7,6 +8,7 @@ import {
   Crop,
   Download,
   FileCode2,
+  Globe,
   Grid3X3,
   Info,
   QrCode,
@@ -18,6 +20,7 @@ import {
   analyzeImageData,
   reclassifyAnalysis,
   runErasureSimulation,
+  type CandidateSummary,
 } from './core/analyze';
 import { SAMPLE_PRESETS, generateSampleImage, type SamplePreset } from './core/samples';
 import {
@@ -25,6 +28,8 @@ import {
   type QRAnalysisResult,
   type SamplingParams,
 } from './core/types';
+import { changeAppLocale, getCoreT, getCurrentLocale, type Locale } from './i18n';
+import { FALLBACK_LOCALE, normalizeLocaleTag, toIntlLocale } from './i18n/locale';
 import { CameraModal } from './components/CameraModal';
 import { ImageCropModal, type CropRect } from './components/ImageCropModal';
 import { MatrixCanvas, type ViewLayer } from './components/MatrixCanvas';
@@ -37,26 +42,39 @@ import { RawHexTab } from './components/tabs/RawHexTab';
 
 type InspectorTab = 'overview' | 'quality' | 'segments' | 'rs' | 'mask' | 'raw';
 
-const TABS: Array<{ id: InspectorTab; label: string; icon: typeof Info }> = [
-  { id: 'overview', label: '概要', icon: Info },
-  { id: 'quality', label: 'ドット品質', icon: Activity },
-  { id: 'segments', label: 'データ構造', icon: FileCode2 },
-  { id: 'rs', label: '誤り訂正 (RS)', icon: ShieldAlert },
-  { id: 'mask', label: 'マスク比較', icon: Grid3X3 },
-  { id: 'raw', label: 'Raw Hex', icon: Binary },
+const TABS: Array<{ id: InspectorTab; labelKey: `tabs.${InspectorTab}`; icon: typeof Info }> = [
+  { id: 'overview', labelKey: 'tabs.overview', icon: Info },
+  { id: 'quality', labelKey: 'tabs.quality', icon: Activity },
+  { id: 'segments', labelKey: 'tabs.segments', icon: FileCode2 },
+  { id: 'rs', labelKey: 'tabs.rs', icon: ShieldAlert },
+  { id: 'mask', labelKey: 'tabs.mask', icon: Grid3X3 },
+  { id: 'raw', labelKey: 'tabs.raw', icon: Binary },
 ];
 
+function getSampleTranslation(preset: SamplePreset, locale: Locale): { label: string; description: string } {
+  const t = getCoreT(locale);
+  return {
+    label: t(`samples.items.${preset.id}.label`),
+    description: t(`samples.items.${preset.id}.description`),
+  };
+}
+
 export default function App() {
+  const { t, i18n } = useTranslation();
+  const locale: Locale = normalizeLocaleTag(i18n.resolvedLanguage ?? i18n.language) ?? FALLBACK_LOCALE;
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastImageRef = useRef<{
     imageData: ImageData;
     dataUrl: string;
     name: string;
     sourceType: QRAnalysisResult['sourceType'];
+    presetId?: string;
+    capturedAt?: Date;
   } | null>(null);
 
   const [analysis, setAnalysis] = useState<QRAnalysisResult | null>(null);
-  const [candidates, setCandidates] = useState<Array<{ id: number; label: string }>>([]);
+  const [candidates, setCandidates] = useState<CandidateSummary[]>([]);
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [activePresetId, setActivePresetId] = useState<string>('logo-damage');
   const [params, setParams] = useState<SamplingParams>(DEFAULT_SAMPLING_PARAMS);
@@ -120,16 +138,27 @@ export default function App() {
       name: string,
       sourceType: QRAnalysisResult['sourceType'],
       targetParams: SamplingParams,
-      cIdx = 0
+      cIdx = 0,
+      targetLocale?: Locale,
+      meta?: { presetId?: string; capturedAt?: Date }
     ) => {
-      lastImageRef.current = { imageData, dataUrl, name, sourceType };
+      const effLocale = targetLocale ?? getCurrentLocale();
+      lastImageRef.current = {
+        imageData,
+        dataUrl,
+        name,
+        sourceType,
+        presetId: meta?.presetId,
+        capturedAt: meta?.capturedAt,
+      };
       const { result, candidates: cands } = analyzeImageData(
         imageData,
         name,
         sourceType,
         dataUrl,
         targetParams,
-        cIdx
+        cIdx,
+        effLocale
       );
       setAnalysis(result);
       setCandidates(cands);
@@ -144,8 +173,19 @@ export default function App() {
     (preset: SamplePreset) => {
       clearLastSourceImage();
       setActivePresetId(preset.id);
+      const curLocale = getCurrentLocale();
+      const { label } = getSampleTranslation(preset, curLocale);
       const { imageData, dataUrl } = generateSampleImage(preset);
-      runAnalysis(imageData, dataUrl, `サンプル: ${preset.label}`, 'sample', params, 0);
+      runAnalysis(
+        imageData,
+        dataUrl,
+        getCoreT(curLocale)('samples.prefix', { label }),
+        'sample',
+        params,
+        0,
+        curLocale,
+        { presetId: preset.id }
+      );
       setLayer('dots');
     },
     [clearLastSourceImage, params, runAnalysis]
@@ -154,29 +194,68 @@ export default function App() {
   // Load initial demonstration sample on mount
   useEffect(() => {
     const initial = SAMPLE_PRESETS.find((p) => p.id === 'logo-damage') ?? SAMPLE_PRESETS[0];
+    const curLocale = getCurrentLocale();
+    const { label } = getSampleTranslation(initial, curLocale);
     const { imageData, dataUrl } = generateSampleImage(initial);
-    runAnalysis(imageData, dataUrl, `サンプル: ${initial.label}`, 'sample', DEFAULT_SAMPLING_PARAMS, 0);
+    runAnalysis(
+      imageData,
+      dataUrl,
+      getCoreT(curLocale)('samples.prefix', { label }),
+      'sample',
+      DEFAULT_SAMPLING_PARAMS,
+      0,
+      curLocale,
+      { presetId: initial.id }
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadImageFile = useCallback(
-    (file: File, sourceType: CropSourceType = 'upload') => {
-      if (!file.type.startsWith('image/')) return;
-      const objectUrl = URL.createObjectURL(file);
-      setPendingCrop((prev) => {
-        if (prev && !prev.isRecrop) {
-          URL.revokeObjectURL(prev.objectUrl);
+  const handleSwitchLocale = useCallback(
+    (next: Locale) => {
+      if (next === locale) return;
+      changeAppLocale(next);
+      const nextT = getCoreT(next);
+
+      // Re-localize active analysis and dynamic sourceName without re-running image detection
+      setAnalysis((prev) => {
+        if (!prev) return prev;
+        const reclassified = reclassifyAnalysis(prev, params, next);
+        let updatedSourceName = reclassified.sourceName;
+        const meta = lastImageRef.current;
+        if (meta?.presetId) {
+          const preset = SAMPLE_PRESETS.find((p) => p.id === meta.presetId);
+          if (preset) {
+            const { label } = getSampleTranslation(preset, next);
+            updatedSourceName = nextT('samples.prefix', { label });
+            meta.name = updatedSourceName;
+          }
+        } else if (meta?.capturedAt) {
+          updatedSourceName = nextT('camera.sourceLabel', {
+            time: meta.capturedAt.toLocaleTimeString(toIntlLocale(next)),
+          });
+          meta.name = updatedSourceName;
         }
-        return {
-          objectUrl,
-          name: file.name || 'image.png',
-          sourceType,
-          isRecrop: false,
-        };
+        return { ...reclassified, sourceName: updatedSourceName };
       });
     },
-    []
+    [locale, params]
   );
+
+  const loadImageFile = useCallback((file: File, sourceType: CropSourceType = 'upload') => {
+    if (!file.type.startsWith('image/')) return;
+    const objectUrl = URL.createObjectURL(file);
+    setPendingCrop((prev) => {
+      if (prev && !prev.isRecrop) {
+        URL.revokeObjectURL(prev.objectUrl);
+      }
+      return {
+        objectUrl,
+        name: file.name || 'image.png',
+        sourceType,
+        isRecrop: false,
+      };
+    });
+  }, []);
 
   const handleCloseCropModal = useCallback(() => {
     setPendingCrop((prev) => {
@@ -199,7 +278,7 @@ export default function App() {
         return { objectUrl, name, sourceType, crop };
       });
       setActivePresetId('');
-      runAnalysis(imageData, dataUrl, name, sourceType, params, 0);
+      runAnalysis(imageData, dataUrl, name, sourceType, params, 0, getCurrentLocale());
     },
     [params, pendingCrop, runAnalysis]
   );
@@ -240,15 +319,15 @@ export default function App() {
     const next = { ...params, [key]: value };
     setParams(next);
     if (analysis && analysis._rawSamples) {
-      setAnalysis(reclassifyAnalysis(analysis, next));
+      setAnalysis(reclassifyAnalysis(analysis, next, locale));
     }
   };
 
   // Erasure simulation result
   const erasureResult = useMemo(() => {
     if (!analysis || analysis.rsBlocks.length === 0) return null;
-    return runErasureSimulation(analysis, erasureThreshold);
-  }, [analysis, erasureThreshold]);
+    return runErasureSimulation(analysis, erasureThreshold, locale);
+  }, [analysis, erasureThreshold, locale]);
 
   const erasedCodewordSet = useMemo(() => {
     if (!erasureEnabled || !erasureResult || !analysis) return undefined;
@@ -323,7 +402,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="brand-title">QR Deep Inspector</h1>
-              <span className="brand-sub">ドット3値解析 · ISO/IEC 18004 構造分解 · RS誤り訂正可視化</span>
+              <span className="brand-sub">{t('header.subtitle')}</span>
             </div>
           </div>
 
@@ -335,7 +414,7 @@ export default function App() {
               onClick={() => setCameraOpen(true)}
             >
               <Camera size={14} />
-              カメラ撮影
+              {t('header.camera')}
             </button>
             <button
               id="btn-upload"
@@ -344,7 +423,7 @@ export default function App() {
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={14} />
-              画像を選択
+              {t('header.upload')}
             </button>
             {lastSourceImage && (
               <button
@@ -354,7 +433,7 @@ export default function App() {
                 onClick={handleReopenCrop}
               >
                 <Crop size={14} />
-                範囲を再調整
+                {t('header.recrop')}
               </button>
             )}
             <button
@@ -365,32 +444,56 @@ export default function App() {
               disabled={!analysis}
             >
               <Download size={14} />
-              JSON出力
+              {t('header.exportJson')}
             </button>
+            <div className="lang-toggle" role="group" aria-label={t('header.languageToggleAria')}>
+              <Globe size={13} aria-hidden="true" style={{ color: 'var(--text-muted)', marginLeft: 4 }} />
+              <button
+                id="btn-lang-ja"
+                type="button"
+                className={`btn btn-sm ${locale === 'ja' ? 'btn-active' : ''}`}
+                aria-pressed={locale === 'ja'}
+                onClick={() => handleSwitchLocale('ja')}
+              >
+                JA
+              </button>
+              <button
+                id="btn-lang-en"
+                type="button"
+                className={`btn btn-sm ${locale === 'en' ? 'btn-active' : ''}`}
+                aria-pressed={locale === 'en'}
+                onClick={() => handleSwitchLocale('en')}
+              >
+                EN
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
       {/* Built-in Sample Presets */}
-      <div className="sample-strip" aria-label="テスト用サンプル画像">
-        <span className="sample-strip-label">サンプル:</span>
-        {SAMPLE_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className={`sample-chip ${activePresetId === preset.id ? 'active' : ''}`}
-            onClick={() => loadSample(preset)}
-            title={preset.description}
-          >
-            {preset.label}
-          </button>
-        ))}
+      <div className="sample-strip" aria-label={t('samples.stripAria')}>
+        <span className="sample-strip-label">{t('samples.stripLabel')}</span>
+        {SAMPLE_PRESETS.map((preset) => {
+          const tr = getSampleTranslation(preset, locale);
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={`sample-chip ${activePresetId === preset.id ? 'active' : ''}`}
+              onClick={() => loadSample(preset)}
+              title={tr.description}
+            >
+              {tr.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Multi-QR Candidate Selector */}
       {candidates.length > 1 && lastImageRef.current && (
         <div className="sample-strip" style={{ paddingTop: 6 }}>
-          <span className="sample-strip-label">検出シンボル:</span>
+          <span className="sample-strip-label">{t('candidates.stripLabel')}</span>
           {candidates.map((c, idx) => (
             <button
               key={c.id}
@@ -398,10 +501,17 @@ export default function App() {
               className={`sample-chip ${candidateIdx === idx ? 'active' : ''}`}
               onClick={() => {
                 const last = lastImageRef.current!;
-                runAnalysis(last.imageData, last.dataUrl, last.name, last.sourceType, params, idx);
+                runAnalysis(last.imageData, last.dataUrl, last.name, last.sourceType, params, idx, locale, {
+                  presetId: last.presetId,
+                  capturedAt: last.capturedAt,
+                });
               }}
             >
-              {c.label}
+              {t(c.inverted ? 'candidates.labelInverted' : 'candidates.label', {
+                index: idx + 1,
+                version: c.version,
+                dimension: c.dimension,
+              })}
             </button>
           ))}
         </div>
@@ -422,10 +532,10 @@ export default function App() {
             <div className="status-meta">
               {analysis.quality && (
                 <>
-                  <span>黒:{analysis.quality.dotCounts.black}</span>
-                  <span>白:{analysis.quality.dotCounts.white}</span>
+                  <span>{t('status.black', { count: analysis.quality.dotCounts.black })}</span>
+                  <span>{t('status.white', { count: analysis.quality.dotCounts.white })}</span>
                   <span style={{ color: analysis.quality.dotCounts.ambiguous > 0 ? '#b45309' : undefined, fontWeight: analysis.quality.dotCounts.ambiguous > 0 ? 700 : 400 }}>
-                    不明瞭:{analysis.quality.dotCounts.ambiguous}
+                    {t('status.ambiguous', { count: analysis.quality.dotCounts.ambiguous })}
                   </span>
                 </>
               )}
@@ -456,7 +566,7 @@ export default function App() {
                 <div className="threshold-controls" style={{ borderTop: 'none' }}>
                   <div className="slider-group">
                     <label>
-                      <span>不明瞭マージン幅</span>
+                      <span>{t('sliders.ambiguityMargin')}</span>
                       <span className="mono">±{params.ambiguityMargin}</span>
                     </label>
                     <input
@@ -469,7 +579,7 @@ export default function App() {
                   </div>
                   <div className="slider-group">
                     <label>
-                      <span>許容セル内分散 σ</span>
+                      <span>{t('sliders.maxStdDev')}</span>
                       <span className="mono">{params.maxStdDev}</span>
                     </label>
                     <input
@@ -482,7 +592,7 @@ export default function App() {
                   </div>
                   <div className="slider-group">
                     <label>
-                      <span>局所適応しきい値比率</span>
+                      <span>{t('sliders.localAdaptivity')}</span>
                       <span className="mono">{Math.round(params.localAdaptivity * 100)}%</span>
                     </label>
                     <input
@@ -499,22 +609,22 @@ export default function App() {
           </div>
 
           {/* Right Pane: Tabbed Deep Inspector */}
-          <section className="panel" aria-label="解析インスペクタ">
+          <section className="panel" aria-label={t('tabs.inspectorAria')}>
             <nav className="tabs-nav" role="tablist">
-              {TABS.map((t) => {
-                const Icon = t.icon;
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
                 return (
                   <button
-                    key={t.id}
-                    id={`tab-${t.id}`}
+                    key={tab.id}
+                    id={`tab-${tab.id}`}
                     type="button"
                     role="tab"
-                    aria-selected={activeTab === t.id}
-                    className={`tab-btn ${activeTab === t.id ? 'active' : ''}`}
-                    onClick={() => setActiveTab(t.id)}
+                    aria-selected={activeTab === tab.id}
+                    className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                    onClick={() => setActiveTab(tab.id)}
                   >
                     <Icon size={13} />
-                    {t.label}
+                    {t(tab.labelKey)}
                   </button>
                 );
               })}
@@ -551,8 +661,8 @@ export default function App() {
       )}
 
       <footer className="app-footer">
-        <span>すべての画像処理・QR解析はブラウザ内で完結します（外部送信なし）。</span>
-        <span>ドラッグ&amp;ドロップ / Ctrl+V 画像貼り付け対応 · ISO/IEC 18004 Model 2 (V1–V40)</span>
+        <span>{t('footer.privacy')}</span>
+        <span>{t('footer.capabilities')}</span>
       </footer>
 
       {/* Drag & Drop Overlay */}
@@ -560,9 +670,9 @@ export default function App() {
         <div className="drop-overlay">
           <div className="drop-box">
             <Upload size={32} style={{ color: 'var(--accent)', marginBottom: 8 }} />
-            <div style={{ fontWeight: 700, fontSize: 15 }}>画像をドロップして解析</div>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>{t('dropOverlay.title')}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-              PNG / JPEG / WebP に対応
+              {t('dropOverlay.subtitle')}
             </div>
           </div>
         </div>
@@ -572,10 +682,14 @@ export default function App() {
       {cameraOpen && (
         <CameraModal
           onClose={() => setCameraOpen(false)}
-          onCapture={(imageData, dataUrl, label) => {
+          onCapture={(imageData, dataUrl, capturedAt) => {
             clearLastSourceImage();
             setActivePresetId('');
-            runAnalysis(imageData, dataUrl, label, 'camera', params, 0);
+            const curLocale = getCurrentLocale();
+            const label = getCoreT(curLocale)('camera.sourceLabel', {
+              time: capturedAt.toLocaleTimeString(toIntlLocale(curLocale)),
+            });
+            runAnalysis(imageData, dataUrl, label, 'camera', params, 0, curLocale, { capturedAt });
           }}
         />
       )}

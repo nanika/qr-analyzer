@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Check, Crop, RotateCcw, X } from 'lucide-react';
 
 export interface CropRect {
@@ -32,6 +33,7 @@ export function ImageCropModal({
   onClose,
   onConfirm,
 }: ImageCropModalProps) {
+  const { t } = useTranslation();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -178,29 +180,29 @@ export function ImageCropModal({
       <div className="panel-header">
         <h1 id={titleId} className="panel-title" style={{ margin: 0 }}>
           <Crop size={15} />
-          取り込み範囲を調整 — {fileName}
+          {t('crop.title', { fileName })}
         </h1>
-        <button type="button" className="btn btn-sm btn-icon" onClick={onClose} aria-label="閉じる">
+        <button type="button" className="btn btn-sm btn-icon" onClick={onClose} aria-label={t('crop.closeAria')}>
           <X size={15} />
         </button>
       </div>
 
       <div className="crop-hint-bar">
-        <span>枠をドラッグして移動、四隅でサイズ調整できます。QRコードの周囲に白い余白（クワイエットゾーン）を少し残して囲んでください。</span>
+        <span>{t('crop.hint')}</span>
       </div>
 
       <div className="crop-stage">
         {loadError ? (
           <div style={{ padding: 24, color: '#f8fafc', textAlign: 'center' }}>
-            <p style={{ margin: '0 0 6px', fontWeight: 600 }}>画像を読み込めませんでした</p>
-            <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>対応形式（PNG / JPEG / WebP）の画像を再度選択してください。</p>
+            <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{t('crop.loadErrorTitle')}</p>
+            <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>{t('crop.loadErrorDetail')}</p>
           </div>
         ) : (
           <div ref={frameRef} className="crop-frame">
             <img
               ref={imgRef}
               src={imageUrl}
-              alt="切り抜き対象プレビュー"
+              alt={t('crop.previewAlt')}
               className="crop-image"
               draggable={false}
               onLoad={(e) => {
@@ -268,18 +270,18 @@ export function ImageCropModal({
             disabled={isFull || loadError}
           >
             <RotateCcw size={13} />
-            全体に戻す
+            {t('crop.resetFull')}
           </button>
           {naturalSize.w > 0 && (
             <span className="badge badge-neutral mono">
-              選択範囲: {selW} × {selH} px
-              {!isFull && ` / 元 ${naturalSize.w} × ${naturalSize.h}`}
+              {t('crop.selectedSize', { w: selW, h: selH })}
+              {!isFull && t('crop.originalSize', { w: naturalSize.w, h: naturalSize.h })}
             </span>
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>
-            キャンセル
+            {t('crop.cancel')}
           </button>
           <button
             type="button"
@@ -289,7 +291,7 @@ export function ImageCropModal({
             autoFocus
           >
             <Check size={14} />
-            この範囲で解析
+            {t('crop.confirm')}
           </button>
         </div>
       </div>

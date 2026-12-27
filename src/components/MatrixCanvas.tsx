@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Download, Grid, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { ModuleRole, ModuleSample, QRAnalysisResult } from '../core/types';
 
@@ -12,15 +13,15 @@ export type ViewLayer =
   | 'rectified'
   | 'original';
 
-const LAYER_OPTIONS: Array<{ id: ViewLayer; label: string }> = [
-  { id: 'dots', label: '3値ドット (白/黒/不明瞭)' },
-  { id: 'roles', label: '機能領域マップ' },
-  { id: 'diff', label: 'RS訂正 Diff' },
-  { id: 'confidence', label: '信頼度マップ' },
-  { id: 'unmasked', label: 'マスク解除後' },
-  { id: 'mask', label: 'マスクのみ' },
-  { id: 'rectified', label: '補正済元画像' },
-  { id: 'original', label: '元画像・検出枠' },
+const LAYER_OPTIONS: Array<{ id: ViewLayer; labelKey: `matrix.layers.${ViewLayer}` }> = [
+  { id: 'dots', labelKey: 'matrix.layers.dots' },
+  { id: 'roles', labelKey: 'matrix.layers.roles' },
+  { id: 'diff', labelKey: 'matrix.layers.diff' },
+  { id: 'confidence', labelKey: 'matrix.layers.confidence' },
+  { id: 'unmasked', labelKey: 'matrix.layers.unmasked' },
+  { id: 'mask', labelKey: 'matrix.layers.mask' },
+  { id: 'rectified', labelKey: 'matrix.layers.rectified' },
+  { id: 'original', labelKey: 'matrix.layers.original' },
 ];
 
 export const ROLE_COLORS: Record<ModuleRole, { bg: string; label: string }> = {
@@ -61,6 +62,7 @@ export function MatrixCanvas({
   onSelectCodeword,
   erasedCodewordSet,
 }: MatrixCanvasProps) {
+  const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -194,7 +196,7 @@ export function MatrixCanvas({
         ctx.fillStyle = '#6b7280';
         ctx.font = '13px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('元画像なし', baseSize / 2, baseSize / 2);
+        ctx.fillText(t('matrix.noOriginalImage'), baseSize / 2, baseSize / 2);
       }
       return;
     }
@@ -341,6 +343,7 @@ export function MatrixCanvas({
     erasedCodewordSet,
     cellPx,
     marginModules,
+    t,
   ]);
 
   const getCellFromPointer = (clientX: number, clientY: number): ModuleSample | null => {
@@ -368,10 +371,10 @@ export function MatrixCanvas({
   };
 
   return (
-    <section className="panel" aria-label="QRマトリクスビューア">
+    <section className="panel" aria-label={t('matrix.viewerAria')}>
       <div className="panel-header">
         <div className="panel-title">
-          マトリクス解析ビューア
+          {t('matrix.title')}
           {analysis.dimension > 0 && (
             <span className="badge badge-neutral mono">
               {analysis.dimension}×{analysis.dimension}
@@ -385,24 +388,24 @@ export function MatrixCanvas({
             className={`btn btn-sm ${showGrid ? 'btn-active' : ''}`}
             onClick={() => setShowGrid((g) => !g)}
             disabled={analysis.dimension === 0 || effectiveLayer === 'original'}
-            title="グリッド線を表示/非表示"
+            title={t('matrix.gridTitle')}
           >
             <Grid size={13} />
-            グリッド
+            {t('matrix.grid')}
           </button>
           <button
             type="button"
             className="btn btn-sm"
             onClick={handleExportPng}
-            title="現在の表示レイヤーをPNG保存"
+            title={t('matrix.savePngTitle')}
           >
             <Download size={13} />
-            画像保存
+            {t('matrix.savePng')}
           </button>
         </div>
       </div>
 
-      <div className="layer-bar" role="tablist" aria-label="表示レイヤー">
+      <div className="layer-bar" role="tablist" aria-label={t('matrix.layersAria')}>
         {LAYER_OPTIONS.map((opt) => (
           <button
             key={opt.id}
@@ -411,7 +414,7 @@ export function MatrixCanvas({
             onClick={() => onLayerChange(opt.id)}
             disabled={opt.id !== 'original' && analysis.dimension === 0}
           >
-            {opt.label}
+            {t(opt.labelKey)}
           </button>
         ))}
       </div>
@@ -482,7 +485,7 @@ export function MatrixCanvas({
             type="button"
             className="btn btn-sm btn-icon"
             onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.3).toFixed(2))))}
-            aria-label="縮小"
+            aria-label={t('matrix.zoomOut')}
           >
             <ZoomOut size={14} />
           </button>
@@ -493,7 +496,7 @@ export function MatrixCanvas({
             type="button"
             className="btn btn-sm btn-icon"
             onClick={() => setZoom((z) => Math.min(5, Number((z + 0.3).toFixed(2))))}
-            aria-label="拡大"
+            aria-label={t('matrix.zoomIn')}
           >
             <ZoomIn size={14} />
           </button>
@@ -501,7 +504,7 @@ export function MatrixCanvas({
             type="button"
             className="btn btn-sm btn-icon"
             onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-            aria-label="表示リセット"
+            aria-label={t('matrix.zoomReset')}
           >
             <RotateCcw size={13} />
           </button>
@@ -514,15 +517,15 @@ export function MatrixCanvas({
           <>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#0f172a' }} />
-              黒 (1)
+              {t('matrix.legend.black')}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#f8fafc' }} />
-              白 (0)
+              {t('matrix.legend.white')}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#fde68a', borderColor: '#b45309' }} />
-              不明瞭 (斜線)
+              {t('matrix.legend.ambiguousHatched')}
             </span>
           </>
         )}
@@ -537,11 +540,11 @@ export function MatrixCanvas({
           <>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#dc2626' }} />
-              RS / BCH 誤り訂正で修復されたセル ({analysis.totalCorrectedBits} 個)
+              {t('matrix.legend.repairedCells', { count: analysis.totalCorrectedBits })}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#fef3c7' }} />
-              不明瞭判定セル
+              {t('matrix.legend.ambiguousCells')}
             </span>
           </>
         )}
@@ -549,34 +552,34 @@ export function MatrixCanvas({
           <>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#dc2626' }} />
-              低信頼 (&lt;35%)
+              {t('matrix.legend.confLow')}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#f59e0b' }} />
-              注意 (35–60%)
+              {t('matrix.legend.confWarn')}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#84cc16' }} />
-              良好 (60–82%)
+              {t('matrix.legend.confGood')}
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: '#059669' }} />
-              高信頼 (82%+)
+              {t('matrix.legend.confHigh')}
             </span>
           </>
         )}
         {(effectiveLayer === 'unmasked' || effectiveLayer === 'mask') && (
           <span>
             {effectiveLayer === 'mask'
-              ? `適用マスクパターン #${analysis.maskPattern ?? '?'}`
-              : 'マスク XOR 解除後の生データ・ECビット（灰枠は固定機能領域）'}
+              ? t('matrix.legend.appliedMask', { mask: analysis.maskPattern ?? '?' })
+              : t('matrix.legend.unmaskedNote')}
           </span>
         )}
         {effectiveLayer === 'original' && (
-          <span>緑枠: 検出範囲 / 青丸: Finder 中心 / 橙丸: Alignment 基準点</span>
+          <span>{t('matrix.legend.originalNote')}</span>
         )}
         {effectiveLayer === 'rectified' && (
-          <span>ホモグラフィ射影変換で正方正規化した画像（余白 {marginModules} mod 含む）</span>
+          <span>{t('matrix.legend.rectifiedNote', { margin: marginModules })}</span>
         )}
       </div>
 
@@ -585,21 +588,21 @@ export function MatrixCanvas({
         {hoverCell ? (
           <>
             <span className="readout-kv">
-              <span className="readout-k">座標</span>
+              <span className="readout-k">{t('matrix.readout.coord')}</span>
               <span className="readout-v">({hoverCell.row}, {hoverCell.col})</span>
             </span>
             <span className="readout-kv">
-              <span className="readout-k">判定</span>
+              <span className="readout-k">{t('matrix.readout.class')}</span>
               <span className="readout-v">
                 {hoverCell.dotClass === 'ambiguous'
-                  ? '不明瞭'
+                  ? t('matrix.readout.ambiguous')
                   : hoverCell.dotClass === 'black'
-                    ? '黒(1)'
-                    : '白(0)'}
+                    ? t('matrix.readout.blackBit')
+                    : t('matrix.readout.whiteBit')}
               </span>
             </span>
             <span className="readout-kv">
-              <span className="readout-k">輝度</span>
+              <span className="readout-k">{t('matrix.readout.luminance')}</span>
               <span className="readout-v">{hoverCell.luminance.toFixed(0)}</span>
             </span>
             <span className="readout-kv">
@@ -607,12 +610,12 @@ export function MatrixCanvas({
               <span className="readout-v">{hoverCell.stdDev.toFixed(1)}</span>
             </span>
             <span className="readout-kv">
-              <span className="readout-k">信頼度</span>
+              <span className="readout-k">{t('matrix.readout.confidence')}</span>
               <span className="readout-v">{(hoverCell.confidence * 100).toFixed(0)}%</span>
             </span>
             {hoverCell.role && (
               <span className="readout-kv">
-                <span className="readout-k">領域</span>
+                <span className="readout-k">{t('matrix.readout.role')}</span>
                 <span className="readout-v">{ROLE_COLORS[hoverCell.role].label}</span>
               </span>
             )}
@@ -626,13 +629,16 @@ export function MatrixCanvas({
             )}
             {hoverCell.wasCorrected && (
               <span className="badge badge-err">
-                訂正: {hoverCell.observedBit}→{hoverCell.correctedBit}
+                {t('matrix.readout.corrected', {
+                  from: hoverCell.observedBit,
+                  to: hoverCell.correctedBit ?? '?',
+                })}
               </span>
             )}
           </>
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>
-            マトリクス上にカーソルを置くと座標・輝度・分散・信頼度・所属コードワードを表示します（クリックでバイト選択）
+            {t('matrix.readout.hint')}
           </span>
         )}
       </div>

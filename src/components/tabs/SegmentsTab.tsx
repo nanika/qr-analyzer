@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { QRAnalysisResult, SegmentMode } from '../../core/types';
 
 interface SegmentsTabProps {
@@ -18,11 +19,12 @@ const MODE_COLORS: Record<SegmentMode, string> = {
 };
 
 export function SegmentsTab({ analysis }: SegmentsTabProps) {
+  const { t } = useTranslation();
   const bs = analysis.bitstream;
   if (!bs) {
     return (
       <div className="empty-state">
-        ビットストリームデータがまだ取得されていません。
+        {t('segments.empty')}
       </div>
     );
   }
@@ -35,9 +37,12 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
       {/* Proportional Timeline Bar */}
       <div className="section-block">
         <div className="section-heading">
-          <span>ビットストリーム構造 ({bs.totalDataBitsCapacity} bit)</span>
+          <span>{t('segments.structureHeading', { capacity: bs.totalDataBitsCapacity })}</span>
           <span className="mono" style={{ fontSize: 11 }}>
-            使用 {bs.usedBits} bit ({(bs.utilizationRatio * 100).toFixed(1)}%)
+            {t('segments.usedBits', {
+              used: bs.usedBits,
+              pct: (bs.utilizationRatio * 100).toFixed(1),
+            })}
           </span>
         </div>
         <div className="stacked-bar" style={{ height: 18 }}>
@@ -59,7 +64,7 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
                 width: `${(unusedPadBits / Math.max(1, bs.totalDataBitsCapacity)) * 100}%`,
                 background: '#e2e8f0',
               }}
-              title={`パディング: ${unusedPadBits} bit`}
+              title={t('segments.paddingTitle', { bits: unusedPadBits })}
             />
           )}
         </div>
@@ -67,7 +72,7 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
 
       {/* Segment Cards */}
       <div className="section-block">
-        <h3 className="section-heading">セグメント分解 ({bs.segments.length} 個)</h3>
+        <h3 className="section-heading">{t('segments.segmentsHeading', { count: bs.segments.length })}</h3>
         <div className="segment-list">
           {bs.segments.map((seg) => (
             <div key={seg.index} className="segment-item">
@@ -84,16 +89,23 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
                 </span>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                オフセット <span className="mono">{seg.bitOffset}</span>
+                {t('segments.offset')} <span className="mono">{seg.bitOffset}</span>
                 {seg.countBitsLength > 0 && (
                   <>
-                    {' '}· 文字数指示子 <span className="mono">{seg.countBitsLength} bit</span> (値:{' '}
+                    {' '}· {t('segments.charCountIndicator')} <span className="mono">{seg.countBitsLength} bit</span> ({t('segments.value')}{' '}
                     <span className="mono">{seg.charCount}</span>)
                   </>
                 )}
-                {seg.eciName && <> · 文字集合: <strong>{seg.eciName}</strong></>}
+                {seg.eciName && <> · {t('segments.charset')} <strong>{seg.eciName}</strong></>}
                 {seg.structuredAppend && (
-                  <> · 連結 {seg.structuredAppend.sequenceIndex}/{seg.structuredAppend.totalCount} (パリティ 0x{seg.structuredAppend.parity.toString(16).toUpperCase()})</>
+                  <>
+                    {' '}·{' '}
+                    {t('segments.structuredAppend', {
+                      seq: seg.structuredAppend.sequenceIndex,
+                      total: seg.structuredAppend.totalCount,
+                      parity: seg.structuredAppend.parity.toString(16).toUpperCase(),
+                    })}
+                  </>
                 )}
               </div>
               {seg.text && (
@@ -115,22 +127,22 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
 
       {/* Padding & Remainder */}
       <div className="section-block">
-        <h3 className="section-heading">終端・パディング・剰余ビット検証</h3>
+        <h3 className="section-heading">{t('segments.paddingHeading')}</h3>
         <div className="kv-grid">
           <div className="kv-item">
-            <div className="kv-label">終端パターン (0000)</div>
+            <div className="kv-label">{t('segments.terminatorLabel')}</div>
             <div className="kv-value">
-              {bs.terminatorPresent ? 'あり (正常)' : 'なし (容量境界)'}
+              {bs.terminatorPresent ? t('segments.terminatorPresent') : t('segments.terminatorAbsent')}
             </div>
           </div>
           <div className="kv-item">
-            <div className="kv-label">パディング (0xEC / 0x11 交互)</div>
+            <div className="kv-label">{t('segments.paddingLabel')}</div>
             <div className="kv-value">
               {bs.paddingBytes.length === 0
-                ? '未使用 (0 B)'
+                ? t('segments.paddingUnused')
                 : bs.paddingValid
-                  ? `正常 (${bs.paddingBytes.length} B)`
-                  : '非標準値あり'}
+                  ? t('segments.paddingValid', { count: bs.paddingBytes.length })
+                  : t('segments.paddingInvalid')}
             </div>
             {paddingHex && (
               <div className="kv-sub mono" style={{ fontSize: 10, wordBreak: 'break-all' }}>
@@ -139,10 +151,10 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
             )}
           </div>
           <div className="kv-item">
-            <div className="kv-label">剰余ビット (Remainder)</div>
+            <div className="kv-label">{t('segments.remainderLabel')}</div>
             <div className="kv-value">{bs.remainderBitCount} bit</div>
             <div className="kv-sub mono">
-              {bs.remainderBitCount > 0 ? bs.remainderBits.join('') : 'なし'}
+              {bs.remainderBitCount > 0 ? bs.remainderBits.join('') : t('segments.none')}
             </div>
           </div>
         </div>
@@ -150,13 +162,13 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
 
       {/* Multi-encoding Comparison */}
       <div className="section-block">
-        <h3 className="section-heading">文字コード解釈比較 (文字化け確認用)</h3>
+        <h3 className="section-heading">{t('segments.encodingHeading')}</h3>
         <table className="data-table">
           <thead>
             <tr>
-              <th>文字コード</th>
-              <th>デコード結果</th>
-              <th>状態</th>
+              <th>{t('segments.encodingCol')}</th>
+              <th>{t('segments.decodedCol')}</th>
+              <th>{t('segments.statusCol')}</th>
             </tr>
           </thead>
           <tbody>
@@ -166,15 +178,15 @@ export function SegmentsTab({ analysis }: SegmentsTabProps) {
                   {v.label}
                 </td>
                 <td className="mono" style={{ wordBreak: 'break-all', fontSize: 11.5 }}>
-                  {v.text || '(空)'}
+                  {v.text || t('segments.emptyText')}
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {v.recommended ? (
-                    <span className="badge badge-ok">推奨</span>
+                    <span className="badge badge-ok">{t('segments.recommended')}</span>
                   ) : v.replacementCount > 0 ? (
-                    <span className="badge badge-warn">置換 {v.replacementCount}</span>
+                    <span className="badge badge-warn">{t('segments.replacements', { count: v.replacementCount })}</span>
                   ) : (
-                    <span className="badge badge-neutral">有効</span>
+                    <span className="badge badge-neutral">{t('segments.valid')}</span>
                   )}
                 </td>
               </tr>
