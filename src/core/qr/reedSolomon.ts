@@ -1,4 +1,5 @@
 import type { RSBlockResult } from '../types';
+import { getCoreT, type Locale } from '../../i18n';
 
 /** GF(2^8) with QR Code primitive polynomial x^8 + x^4 + x^3 + x^2 + 1 (0x11D) */
 const EXP_TABLE = new Uint8Array(512);
@@ -164,8 +165,10 @@ export function rsDecodeBlock(
   ecCodewords: number,
   blockIndex: number,
   group: 1 | 2,
-  erasureIndices: number[] = []
+  erasureIndices: number[] = [],
+  locale?: Locale
 ): RSBlockResult {
+  const t = getCoreT(locale);
   const n = received.length;
   const maxCorrectableErrors = Math.floor(ecCodewords / 2);
   const uniqueErasures = Array.from(new Set(erasureIndices.filter((i) => i >= 0 && i < n))).sort(
@@ -213,7 +216,10 @@ export function rsDecodeBlock(
       errorPositions: [],
       errorMagnitudes: [],
       erasurePositions: uniqueErasures,
-      uncorrectableReason: `消失数 (${uniqueErasures.length}) が訂正シンボル数 (${ecCodewords}) を超過`,
+      uncorrectableReason: t('core.rs.erasuresExceeded', {
+        erasures: uniqueErasures.length,
+        ec: ecCodewords,
+      }),
     };
   }
 
@@ -262,7 +268,10 @@ export function rsDecodeBlock(
         errorPositions: [],
         errorMagnitudes: [],
         erasurePositions: uniqueErasures,
-        uncorrectableReason: `未知誤り数 (${sigmaDeg}) が限界 (${unknownErrorBound}) を超過`,
+        uncorrectableReason: t('core.rs.unknownExceeded', {
+          errors: sigmaDeg,
+          bound: unknownErrorBound,
+        }),
       };
     }
 
@@ -300,7 +309,10 @@ export function rsDecodeBlock(
         errorPositions: foundPositions,
         errorMagnitudes: [],
         erasurePositions: uniqueErasures,
-        uncorrectableReason: `誤り位置特定失敗 (根 ${foundPositions.length} / 次数 ${totalLocatorDeg})`,
+        uncorrectableReason: t('core.rs.locatorFailed', {
+          roots: foundPositions.length,
+          degree: totalLocatorDeg,
+        }),
       };
     }
 
@@ -327,7 +339,7 @@ export function rsDecodeBlock(
       const num = gfMul(Xk, polyEvalAsc(omega, XkInv));
       const den = polyEvalAsc(lambdaDeriv, XkInv);
       if (den === 0) {
-        throw new Error('Forney denominator is zero');
+        throw new Error(t('core.rs.forneyZero'));
       }
       const mag = gfDiv(num, den);
       if (mag !== 0) {
@@ -357,7 +369,7 @@ export function rsDecodeBlock(
         errorPositions,
         errorMagnitudes,
         erasurePositions: uniqueErasures,
-        uncorrectableReason: '訂正後シンドローム検証に失敗',
+        uncorrectableReason: t('core.rs.syndromeCheckFailed'),
       };
     }
 
@@ -397,7 +409,7 @@ export function rsDecodeBlock(
       errorPositions: [],
       errorMagnitudes: [],
       erasurePositions: uniqueErasures,
-      uncorrectableReason: err instanceof Error ? err.message : 'RS復号エラー',
+      uncorrectableReason: err instanceof Error ? err.message : t('core.rs.genericError'),
     };
   }
 }

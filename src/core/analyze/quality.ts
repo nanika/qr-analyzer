@@ -7,6 +7,7 @@ import type {
   QuietZoneInfo,
 } from '../types';
 import { getExpectedFunctionBit } from '../qr/matrix';
+import { getCoreT, type Locale } from '../../i18n';
 
 function scoreToGrade(score: number): 'A' | 'B' | 'C' | 'D' | 'F' {
   if (score >= 3.5) return 'A';
@@ -26,8 +27,10 @@ export function buildQualityReport(
   detection: DetectedCorners | undefined,
   totalCorrectedCodewords: number,
   totalErrorCapacity: number,
-  decodeSuccess: boolean
+  decodeSuccess: boolean,
+  locale?: Locale
 ): QualityReport {
+  const t = getCoreT(locale);
   const histogram = new Array<number>(256).fill(0);
   const roleCounts: Record<ModuleRole, { total: number; ambiguous: number; corrected: number }> = {
     finder: { total: 0, ambiguous: 0, corrected: 0 },
@@ -149,57 +152,68 @@ export function buildQualityReport(
   const metrics: QualityMetric[] = [
     {
       key: 'contrast',
-      label: 'シンボルコントラスト',
+      label: t('core.quality.contrastLabel'),
       value: `${(symbolContrast * 100).toFixed(1)}%`,
       numericValue: symbolContrast,
       grade: scoreToGrade(contrastScore),
       score: contrastScore,
-      description: '白モジュールと黒モジュールの輝度差。70%以上で A 評価。',
+      description: t('core.quality.contrastDesc'),
     },
     {
       key: 'ambiguity',
-      label: 'ドット明瞭度 (非不明瞭率)',
+      label: t('core.quality.ambiguityLabel'),
       value: `${((1 - ambRatio) * 100).toFixed(1)}%`,
       numericValue: 1 - ambRatio,
       grade: scoreToGrade(ambScore),
       score: ambScore,
-      description: `不明瞭判定セル ${ambiguousCount} / ${total} 個。閾値近傍・セル内輝度ムラから算出。`,
+      description: t('core.quality.ambiguityDesc', { ambiguous: ambiguousCount, total }),
     },
     {
       key: 'uec',
-      label: '未使用誤り訂正余裕 (UEC)',
-      value: decodeSuccess ? `${(uecRatio * 100).toFixed(0)}%` : '訂正不能',
+      label: t('core.quality.uecLabel'),
+      value: decodeSuccess ? `${(uecRatio * 100).toFixed(0)}%` : t('core.quality.uecUncorrectable'),
       numericValue: uecRatio,
       grade: scoreToGrade(uecScore),
       score: uecScore,
-      description: `実訂正 ${totalCorrectedCodewords} / 訂正限界 ${totalErrorCapacity} コードワード。`,
+      description: t('core.quality.uecDesc', {
+        corrected: totalCorrectedCodewords,
+        capacity: totalErrorCapacity,
+      }),
     },
     {
       key: 'fixedPattern',
-      label: '固定パターン整合性',
-      value: fixedTotal > 0 ? `${fixedTotal - fixedMismatch}/${fixedTotal} 一致` : 'N/A',
+      label: t('core.quality.fixedLabel'),
+      value:
+        fixedTotal > 0
+          ? t('core.quality.fixedMatched', { matched: fixedTotal - fixedMismatch, total: fixedTotal })
+          : 'N/A',
       numericValue: 1 - fixedDamageRatio,
       grade: scoreToGrade(fixedScore),
       score: fixedScore,
-      description: 'Finder / Separator / Timing / Alignment / DarkModule の損傷チェック。',
+      description: t('core.quality.fixedDesc'),
     },
     {
       key: 'axial',
-      label: '軸非均一性 (アスペクト歪み)',
+      label: t('core.quality.axialLabel'),
       value: `${(axialNonuniformity * 100).toFixed(1)}%`,
       numericValue: axialNonuniformity,
       grade: scoreToGrade(axialScore),
       score: axialScore,
-      description: '縦横比の歪み。6%以下で A 評価。',
+      description: t('core.quality.axialDesc'),
     },
     {
       key: 'quietZone',
-      label: 'クワイエットゾーン (余白)',
-      value: `最小 ${quietZone.minModules} mod`,
+      label: t('core.quality.quietZoneLabel'),
+      value: t('core.quality.quietZoneValue', { min: quietZone.minModules }),
       numericValue: quietZone.minModules,
       grade: scoreToGrade(qzScore),
       score: qzScore,
-      description: `規格推奨は4モジュール以上 (上:${quietZone.topModules} / 下:${quietZone.bottomModules} / 左:${quietZone.leftModules} / 右:${quietZone.rightModules})。`,
+      description: t('core.quality.quietZoneDesc', {
+        top: quietZone.topModules,
+        bottom: quietZone.bottomModules,
+        left: quietZone.leftModules,
+        right: quietZone.rightModules,
+      }),
     },
   ];
 

@@ -1,12 +1,15 @@
 import type { BitstreamResult, DecodedSegment, SegmentMode } from '../types';
 import { ALPHANUMERIC_CHARS, ECI_NAMES, getCharCountBits } from './tables';
+import { getCoreT, type Locale } from '../../i18n';
 
 class BitReader {
   private bitPos = 0;
   private readonly bytes: number[];
+  private readonly t: ReturnType<typeof getCoreT>;
 
-  constructor(bytes: number[]) {
+  constructor(bytes: number[], t: ReturnType<typeof getCoreT>) {
     this.bytes = bytes;
+    this.t = t;
   }
 
   get offset(): number {
@@ -20,7 +23,7 @@ class BitReader {
   readBits(count: number): number {
     if (count === 0) return 0;
     if (count > this.remaining) {
-      throw new Error(`ビット不足 (必要 ${count}, 残り ${this.remaining})`);
+      throw new Error(this.t('core.bitstream.insufficientBits', { need: count, remaining: this.remaining }));
     }
     let val = 0;
     for (let i = 0; i < count; i++) {
@@ -93,18 +96,25 @@ function eciToDecoderLabel(eci: number): string {
   }
 }
 
-function modeBitsToInfo(bits: number): { mode: SegmentMode; label: string } {
+function modeBitsToInfo(
+  bits: number,
+  t: ReturnType<typeof getCoreT>
+): { mode: SegmentMode; label: string } {
   switch (bits) {
-    case 0b0001: return { mode: 'numeric', label: '数字 (Numeric)' };
-    case 0b0010: return { mode: 'alphanumeric', label: '英数字 (Alphanumeric)' };
-    case 0b0100: return { mode: 'byte', label: '8ビットバイト (Byte)' };
-    case 0b1000: return { mode: 'kanji', label: '漢字 (Kanji / Shift_JIS)' };
-    case 0b0111: return { mode: 'eci', label: 'ECI (拡張文字解釈)' };
-    case 0b0011: return { mode: 'structuredAppend', label: '構造的連結 (Structured Append)' };
-    case 0b0101: return { mode: 'fnc1First', label: 'FNC1 (第1位置 / GS1)' };
-    case 0b1001: return { mode: 'fnc1Second', label: 'FNC1 (第2位置)' };
-    case 0b0000: return { mode: 'terminator', label: '終端パターン (Terminator)' };
-    default: return { mode: 'unknown', label: `不明モード (${bits.toString(2).padStart(4, '0')})` };
+    case 0b0001: return { mode: 'numeric', label: t('core.bitstream.modes.numeric') };
+    case 0b0010: return { mode: 'alphanumeric', label: t('core.bitstream.modes.alphanumeric') };
+    case 0b0100: return { mode: 'byte', label: t('core.bitstream.modes.byte') };
+    case 0b1000: return { mode: 'kanji', label: t('core.bitstream.modes.kanji') };
+    case 0b0111: return { mode: 'eci', label: t('core.bitstream.modes.eci') };
+    case 0b0011: return { mode: 'structuredAppend', label: t('core.bitstream.modes.structuredAppend') };
+    case 0b0101: return { mode: 'fnc1First', label: t('core.bitstream.modes.fnc1First') };
+    case 0b1001: return { mode: 'fnc1Second', label: t('core.bitstream.modes.fnc1Second') };
+    case 0b0000: return { mode: 'terminator', label: t('core.bitstream.modes.terminator') };
+    default:
+      return {
+        mode: 'unknown',
+        label: t('core.bitstream.modes.unknown', { bits: bits.toString(2).padStart(4, '0') }),
+      };
   }
 }
 
@@ -124,9 +134,11 @@ function decodeKanjiValue(val13: number): number[] {
 export function decodeBitstream(
   dataCodewords: number[],
   version: number,
-  remainderBits: number[]
+  remainderBits: number[],
+  locale?: Locale
 ): BitstreamResult {
-  const reader = new BitReader(dataCodewords);
+  const t = getCoreT(locale);
+  const reader = new BitReader(dataCodewords, t);
   const segments: DecodedSegment[] = [];
   const errors: string[] = [];
   let terminatorPresent = false;
@@ -137,7 +149,7 @@ export function decodeBitstream(
   while (reader.remaining >= 4) {
     const startOffset = reader.offset;
     const modeVal = reader.readBits(4);
-    const { mode, label } = modeBitsToInfo(modeVal);
+    const { mode, label } = modeBitsToInfo(modeVal, t);
     const modeBits = modeVal.toString(2).padStart(4, '0');
 
     if (mode === 'terminator') {
@@ -171,7 +183,7 @@ export function decodeBitstream(
           const second = reader.readBits(16);
           eciVal = ((firstByte & 0x1f) << 16) | second;
         } else {
-          throw new Error(`不正なECI値: 0x${firstByte.toString(16)}`);
+          throw new Error(t('core.bitstream.invalidEci', { hex: firstByte.toString(16) }));
         }
         activeEci = eciVal;
         activeEncoding = eciToDecoderLabel(eciVal);
@@ -352,10 +364,10 @@ export function decodeBitstream(
           rawBytes: sjisBytes,
           rawBitsPreview: reader.sliceBitsString(startOffset, Math.min(len, 64)),
           text: decoded.text,
-          eciName: 'Shift_JIS (13-bit 圧縮)',
+          eciName: t('core.bitstream.kanjiCharset'),
         });
       } else {
-        errors.push(`未知のモード指示子 ${modeBits} (bit offset ${startOffset})`);
+        errors.push(t('core.bitstream.unknownModeError', { bits: modeBits, offset: startOffset }));
         segments.push({
           index: segments.length,
           mode: 'unknown',
@@ -368,12 +380,12 @@ export function decodeBitstream(
           rawBytes: [],
           rawBitsPreview: modeBits,
           text: '',
-          warning: '未対応または破損したモード指示子です',
+          warning: t('core.bitstream.unknownModeWarning'),
         });
         break;
       }
     } catch (err) {
-      errors.push(err instanceof Error ? err.message : 'ビットストリーム解析エラー');
+      errors.push(err instanceof Error ? err.message : t('core.bitstream.genericError'));
       break;
     }
   }

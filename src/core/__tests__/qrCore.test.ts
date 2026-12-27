@@ -136,7 +136,7 @@ describe('Payload & Security Analyzer', () => {
   });
 
   it('parses Wi-Fi schema and warns on weak WEP', () => {
-    const p = analyzePayload('WIFI:T:WEP;S:CafeGuest;P:12345;H:false;;', []);
+    const p = analyzePayload('WIFI:T:WEP;S:CafeGuest;P:12345;H:false;;', [], 'ja');
     expect(p.schemaType).toBe('wifi');
     expect(p.fields.find((f) => f.label === 'SSID (ネットワーク名)')?.value).toBe('CafeGuest');
     expect(p.findings.some((f) => f.code === 'WEAK_WIFI')).toBe(true);

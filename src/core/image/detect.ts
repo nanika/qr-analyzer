@@ -3,10 +3,13 @@ import type { DetectedCandidate, DetectedCorners, Point2D } from '../types';
 import { decodeFormatInfo, decodeVersionInfo } from '../qr/formatVersion';
 import { ALIGNMENT_PATTERN_COORDS, dimensionToVersion, versionToDimension } from '../qr/tables';
 import { adaptiveBinarize, sampleGrayBilinear, type GrayImage } from './preprocess';
+import { getCoreT, type Locale } from '../../i18n';
 
 export interface DetectOptions {
   /** Enable thorough multi-angle / multi-threshold search for skewed, rotated, or stylized QRs */
   thorough?: boolean;
+  /** Locale for candidate labels */
+  locale?: Locale;
 }
 
 /**
@@ -911,15 +914,21 @@ export function detectQRCandidates(
       used.add(j);
       used.add(k);
 
+      const t = getCoreT(options.locale);
       const { corners, dimension, homography, structScore } = bestBuilt.built;
       const isDup = results.some(
         (r) => dist(r.candidate.corners.finderTopLeft, corners.finderTopLeft) < corners.estimatedModuleSizePx * 4
       );
       if (!isDup) {
+        const versionNum = dimensionToVersion(dimension);
         results.push({
           candidate: {
             id: results.length,
-            label: `QR #${results.length + 1} (V${dimensionToVersion(dimension)}, ${dimension}×${dimension}${inverted ? ', 反転' : ''})`,
+            label: t(inverted ? 'candidates.labelInverted' : 'candidates.label', {
+              index: results.length + 1,
+              version: versionNum,
+              dimension,
+            }),
             corners,
           },
           dimension,
@@ -974,15 +983,21 @@ export function detectQRCandidates(
         [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft]
       );
       if (H) {
+        const t = getCoreT(options.locale);
         const dupIdx = results.findIndex(
           (r) =>
             dist(r.candidate.corners.finderTopLeft, corners.finderTopLeft) <
             corners.estimatedModuleSizePx * 4
         );
+        const idxNum = (dupIdx >= 0 ? dupIdx : results.length) + 1;
         const entry = {
           candidate: {
             id: dupIdx >= 0 ? dupIdx : results.length,
-            label: `QR #${(dupIdx >= 0 ? dupIdx : results.length) + 1} (V${jsqrRes.version}, ${estDim}×${estDim}${corners.inverted ? ', 反転' : ''})`,
+            label: t(corners.inverted ? 'candidates.labelInverted' : 'candidates.label', {
+              index: idxNum,
+              version: jsqrRes.version,
+              dimension: estDim,
+            }),
             corners,
           },
           dimension: estDim,
@@ -1000,9 +1015,18 @@ export function detectQRCandidates(
     // Ignore fallback error
   }
 
+  const t = getCoreT(options.locale);
   results.sort((a, b) => b._score - a._score);
   return results.map((r, idx) => ({
-    candidate: { ...r.candidate, id: idx },
+    candidate: {
+      ...r.candidate,
+      id: idx,
+      label: t(r.candidate.corners.inverted ? 'candidates.labelInverted' : 'candidates.label', {
+        index: idx + 1,
+        version: dimensionToVersion(r.dimension),
+        dimension: r.dimension,
+      }),
+    },
     dimension: r.dimension,
     homography: r.homography,
   }));

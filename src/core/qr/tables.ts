@@ -236,10 +236,10 @@ export const REMAINDER_BITS: number[] = [
 ];
 
 export const EC_LEVEL_INFO: Record<ECLevel, { label: string; approxRecovery: string; bits: number }> = {
-  L: { label: 'L (Low)', approxRecovery: '約 7%', bits: 0b01 },
-  M: { label: 'M (Medium)', approxRecovery: '約 15%', bits: 0b00 },
-  Q: { label: 'Q (Quartile)', approxRecovery: '約 25%', bits: 0b11 },
-  H: { label: 'H (High)', approxRecovery: '約 30%', bits: 0b10 },
+  L: { label: 'L (Low)', approxRecovery: '7%', bits: 0b01 },
+  M: { label: 'M (Medium)', approxRecovery: '15%', bits: 0b00 },
+  Q: { label: 'Q (Quartile)', approxRecovery: '25%', bits: 0b11 },
+  H: { label: 'H (High)', approxRecovery: '30%', bits: 0b10 },
 };
 
 export const MASK_FORMULAS: string[] = [

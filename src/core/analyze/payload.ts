@@ -1,65 +1,96 @@
 import type { DecodedSegment, PayloadAnalysis, PayloadSchemaType, SecurityFinding } from '../types';
+import { getCoreT, type Locale } from '../../i18n';
 
 const SHORTENER_HOSTS = new Set([
   'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'buff.ly', 'rebrand.ly',
   'cutt.ly', 'shorturl.at', 'x.gd', 'tiny.cc', 'rb.gy',
 ]);
 
-const SPECIAL_CHARS: Record<number, { name: string; category: PayloadAnalysis['specialChars'][0]['category'] }> = {
-  0x0000: { name: 'NUL (Null)', category: 'control' },
-  0x0007: { name: 'BEL (Bell)', category: 'control' },
-  0x0008: { name: 'BS (Backspace)', category: 'control' },
-  0x001b: { name: 'ESC (Escape)', category: 'control' },
-  0x001d: { name: 'GS (Group Separator / FNC1)', category: 'control' },
-  0x007f: { name: 'DEL (Delete)', category: 'control' },
-  0x00a0: { name: 'NBSP (ノーブレークスペース)', category: 'whitespace' },
-  0x200b: { name: 'ZWSP (ゼロ幅スペース)', category: 'invisible' },
-  0x200c: { name: 'ZWNJ (ゼロ幅非接合子)', category: 'invisible' },
-  0x200d: { name: 'ZWJ (ゼロ幅接合子)', category: 'invisible' },
-  0x202a: { name: 'LRE (双方向制御)', category: 'bidi' },
-  0x202b: { name: 'RLE (双方向制御)', category: 'bidi' },
-  0x202c: { name: 'PDF (双方向制御)', category: 'bidi' },
-  0x202d: { name: 'LRO (双方向上書き)', category: 'bidi' },
-  0x202e: { name: 'RLO (右から左への上書き)', category: 'bidi' },
-  0x2066: { name: 'LRI (双方向分離)', category: 'bidi' },
-  0x2067: { name: 'RLI (双方向分離)', category: 'bidi' },
-  0x2069: { name: 'PDI (双方向分離終了)', category: 'bidi' },
-  0xfeff: { name: 'BOM / ZWNBSP', category: 'bom' },
+type SpecialCharMeta = {
+  fixedName?: string;
+  key?: keyof typeof SPECIAL_CHAR_KEYS;
+  category: PayloadAnalysis['specialChars'][0]['category'];
+};
+
+const SPECIAL_CHAR_KEYS = {
+  0x00a0: 'core.payload.specialChars.u00a0',
+  0x200b: 'core.payload.specialChars.u200b',
+  0x200c: 'core.payload.specialChars.u200c',
+  0x200d: 'core.payload.specialChars.u200d',
+  0x202a: 'core.payload.specialChars.u202a',
+  0x202b: 'core.payload.specialChars.u202b',
+  0x202c: 'core.payload.specialChars.u202c',
+  0x202d: 'core.payload.specialChars.u202d',
+  0x202e: 'core.payload.specialChars.u202e',
+  0x2066: 'core.payload.specialChars.u2066',
+  0x2067: 'core.payload.specialChars.u2067',
+  0x2069: 'core.payload.specialChars.u2069',
+} as const;
+
+const SPECIAL_CHARS: Record<number, SpecialCharMeta> = {
+  0x0000: { fixedName: 'NUL (Null)', category: 'control' },
+  0x0007: { fixedName: 'BEL (Bell)', category: 'control' },
+  0x0008: { fixedName: 'BS (Backspace)', category: 'control' },
+  0x001b: { fixedName: 'ESC (Escape)', category: 'control' },
+  0x001d: { fixedName: 'GS (Group Separator / FNC1)', category: 'control' },
+  0x007f: { fixedName: 'DEL (Delete)', category: 'control' },
+  0x00a0: { key: 0x00a0, category: 'whitespace' },
+  0x200b: { key: 0x200b, category: 'invisible' },
+  0x200c: { key: 0x200c, category: 'invisible' },
+  0x200d: { key: 0x200d, category: 'invisible' },
+  0x202a: { key: 0x202a, category: 'bidi' },
+  0x202b: { key: 0x202b, category: 'bidi' },
+  0x202c: { key: 0x202c, category: 'bidi' },
+  0x202d: { key: 0x202d, category: 'bidi' },
+  0x202e: { key: 0x202e, category: 'bidi' },
+  0x2066: { key: 0x2066, category: 'bidi' },
+  0x2067: { key: 0x2067, category: 'bidi' },
+  0x2069: { key: 0x2069, category: 'bidi' },
+  0xfeff: { fixedName: 'BOM / ZWNBSP', category: 'bom' },
 };
 
 function unescapeWifi(s: string): string {
   return s.replace(/\\([\\;,:])/g, '$1');
 }
 
-function parseWifi(text: string): Array<{ label: string; value: string }> {
+function parseWifi(
+  text: string,
+  t: ReturnType<typeof getCoreT>
+): { fields: Array<{ label: string; value: string }>; encryption?: string } {
   const body = text.slice(5);
   const fields: Array<{ label: string; value: string }> = [];
   const regex = /([TSPH]):((?:\\.|[^;])*);/g;
   let match: RegExpExecArray | null;
+  let encryption: string | undefined;
   const labels: Record<string, string> = {
-    T: '暗号化方式',
-    S: 'SSID (ネットワーク名)',
-    P: 'パスワード',
-    H: 'ステルス SSID',
+    T: t('core.payload.fields.wifiT'),
+    S: t('core.payload.fields.wifiS'),
+    P: t('core.payload.fields.wifiP'),
+    H: t('core.payload.fields.wifiH'),
   };
   while ((match = regex.exec(body)) !== null) {
-    fields.push({ label: labels[match[1]] ?? match[1], value: unescapeWifi(match[2]) });
+    const val = unescapeWifi(match[2]);
+    if (match[1] === 'T') encryption = val.toUpperCase();
+    fields.push({ label: labels[match[1]] ?? match[1], value: val });
   }
-  return fields;
+  return { fields, encryption };
 }
 
-function parseVCard(text: string): Array<{ label: string; value: string }> {
+function parseVCard(
+  text: string,
+  t: ReturnType<typeof getCoreT>
+): Array<{ label: string; value: string }> {
   const lines = text.split(/\r?\n/);
   const map: Record<string, string> = {
-    FN: '氏名',
-    N: '姓名要素',
-    ORG: '組織',
-    TITLE: '役職',
-    TEL: '電話番号',
-    EMAIL: 'メール',
-    URL: 'URL',
-    ADR: '住所',
-    NOTE: 'メモ',
+    FN: t('core.payload.fields.vcardFN'),
+    N: t('core.payload.fields.vcardN'),
+    ORG: t('core.payload.fields.vcardORG'),
+    TITLE: t('core.payload.fields.vcardTITLE'),
+    TEL: t('core.payload.fields.vcardTEL'),
+    EMAIL: t('core.payload.fields.vcardEMAIL'),
+    URL: t('core.payload.fields.vcardURL'),
+    ADR: t('core.payload.fields.vcardADR'),
+    NOTE: t('core.payload.fields.vcardNOTE'),
   };
   const fields: Array<{ label: string; value: string }> = [];
   for (const line of lines) {
@@ -73,7 +104,12 @@ function parseVCard(text: string): Array<{ label: string; value: string }> {
   return fields;
 }
 
-export function analyzePayload(text: string, segments: DecodedSegment[]): PayloadAnalysis {
+export function analyzePayload(
+  text: string,
+  segments: DecodedSegment[],
+  locale?: Locale
+): PayloadAnalysis {
+  const t = getCoreT(locale);
   const findings: SecurityFinding[] = [];
   const specialChars: PayloadAnalysis['specialChars'] = [];
 
@@ -82,17 +118,18 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
     const code = text.charCodeAt(i);
     if (SPECIAL_CHARS[code]) {
       const info = SPECIAL_CHARS[code];
+      const name = info.fixedName ?? (info.key ? t(SPECIAL_CHAR_KEYS[info.key]) : t('core.payload.controlChar'));
       specialChars.push({
         index: i,
         codePoint: `U+${code.toString(16).toUpperCase().padStart(4, '0')}`,
-        name: info.name,
+        name,
         category: info.category,
       });
     } else if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) {
       specialChars.push({
         index: i,
         codePoint: `U+${code.toString(16).toUpperCase().padStart(4, '0')}`,
-        name: '制御文字',
+        name: t('core.payload.controlChar'),
         category: 'control',
       });
     }
@@ -111,24 +148,24 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
     findings.push({
       severity: 'danger',
       code: 'BIDI_OVERRIDE',
-      title: '双方向制御文字を検出',
-      detail: '表示上のテキスト順を入れ替えてURLや拡張子を偽装する攻撃に使われる文字が含まれています。',
+      title: t('core.payload.findings.bidiTitle'),
+      detail: t('core.payload.findings.bidiDetail'),
     });
   }
   if (specialChars.some((c) => c.category === 'invisible')) {
     findings.push({
       severity: 'warning',
       code: 'INVISIBLE_CHAR',
-      title: '不可視文字（ゼロ幅文字等）を検出',
-      detail: '目に見えない Unicode 文字が含まれており、URL検証回避や識別タグの可能性があります。',
+      title: t('core.payload.findings.invisibleTitle'),
+      detail: t('core.payload.findings.invisibleDetail'),
     });
   }
   if (specialChars.some((c) => c.category === 'control')) {
     findings.push({
       severity: 'info',
       code: 'CONTROL_CHAR',
-      title: '制御文字を検出',
-      detail: 'GS (0x1D) などの制御コードが含まれています（GS1バーコード等では正常な区切り文字）。',
+      title: t('core.payload.findings.controlTitle'),
+      detail: t('core.payload.findings.controlDetail'),
     });
   }
 
@@ -136,33 +173,34 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
   const trimmed = text.trim();
   const hasFnc1 = segments.some((s) => s.mode === 'fnc1First' || s.mode === 'fnc1Second');
   let schemaType: PayloadSchemaType = 'text';
-  let schemaLabel = 'プレーンテキスト';
+  let schemaLabel: string = t('core.payload.schemas.text');
   let fields: Array<{ label: string; value: string }> = [];
 
   if (hasFnc1) {
     schemaType = 'gs1';
-    schemaLabel = 'GS1 / FNC1 識別コード';
-    fields = [{ label: 'データ本体', value: trimmed.replace(/\x1d/g, '<GS>') }];
+    schemaLabel = t('core.payload.schemas.gs1');
+    fields = [{ label: t('core.payload.fields.gs1Body'), value: trimmed.replace(/\x1d/g, '<GS>') }];
   } else if (/^WIFI:/i.test(trimmed)) {
     schemaType = 'wifi';
-    schemaLabel = 'Wi-Fi 接続設定';
-    fields = parseWifi(trimmed);
-    const enc = fields.find((f) => f.label === '暗号化方式')?.value.toUpperCase();
+    schemaLabel = t('core.payload.schemas.wifi');
+    const parsedWifi = parseWifi(trimmed, t);
+    fields = parsedWifi.fields;
+    const enc = parsedWifi.encryption;
     if (enc === 'WEP' || enc === 'NOPASS') {
       findings.push({
         severity: 'warning',
         code: 'WEAK_WIFI',
-        title: `Wi-Fi暗号化が弱い / なし (${enc})`,
-        detail: '通信が傍受されるリスクがあります。信頼できるネットワークか確認してください。',
+        title: t('core.payload.findings.weakWifiTitle', { enc }),
+        detail: t('core.payload.findings.weakWifiDetail'),
       });
     }
   } else if (/^BEGIN:VCARD/i.test(trimmed)) {
     schemaType = 'vcard';
-    schemaLabel = 'vCard 連絡先';
-    fields = parseVCard(trimmed);
+    schemaLabel = t('core.payload.schemas.vcard');
+    fields = parseVCard(trimmed, t);
   } else if (/^MECARD:/i.test(trimmed)) {
     schemaType = 'mecard';
-    schemaLabel = 'MeCard 連絡先';
+    schemaLabel = t('core.payload.schemas.mecard');
     fields = trimmed
       .slice(7)
       .split(';')
@@ -173,22 +211,22 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
       });
   } else if (/^otpauth:\/\//i.test(trimmed)) {
     schemaType = 'otpauth';
-    schemaLabel = 'ワンタイムパスワード (OTP / 2FA)';
+    schemaLabel = t('core.payload.schemas.otpauth');
     try {
       const u = new URL(trimmed);
       fields = [
-        { label: '種別', value: u.hostname.toUpperCase() },
-        { label: 'ラベル', value: decodeURIComponent(u.pathname.slice(1)) },
-        { label: 'Issuer', value: u.searchParams.get('issuer') ?? '(未指定)' },
-        { label: 'アルゴリズム', value: u.searchParams.get('algorithm') ?? 'SHA1' },
-        { label: '桁数', value: u.searchParams.get('digits') ?? '6' },
+        { label: t('core.payload.fields.otpType'), value: u.hostname.toUpperCase() },
+        { label: t('core.payload.fields.otpLabel'), value: decodeURIComponent(u.pathname.slice(1)) },
+        { label: t('core.payload.fields.otpIssuer'), value: u.searchParams.get('issuer') ?? t('core.payload.fields.otpNotSpecified') },
+        { label: t('core.payload.fields.otpAlgo'), value: u.searchParams.get('algorithm') ?? 'SHA1' },
+        { label: t('core.payload.fields.otpDigits'), value: u.searchParams.get('digits') ?? '6' },
       ];
       if (u.searchParams.has('secret')) {
         findings.push({
           severity: 'warning',
           code: 'OTP_SECRET',
-          title: '2段階認証シークレットを含みます',
-          detail: '第三者に共有しないでください。このQRから同一のOTPを生成できます。',
+          title: t('core.payload.findings.otpSecretTitle'),
+          detail: t('core.payload.findings.otpSecretDetail'),
         });
       }
     } catch {
@@ -196,99 +234,99 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
     }
   } else if (/^mailto:/i.test(trimmed)) {
     schemaType = 'mailto';
-    schemaLabel = 'メール送信 (mailto)';
+    schemaLabel = t('core.payload.schemas.mailto');
     try {
       const u = new URL(trimmed);
-      fields = [{ label: '宛先', value: u.pathname }];
+      fields = [{ label: t('core.payload.fields.mailtoTo'), value: u.pathname }];
       u.searchParams.forEach((v, k) => fields.push({ label: k, value: v }));
     } catch {
       fields = [{ label: 'URI', value: trimmed }];
     }
   } else if (/^tel:/i.test(trimmed)) {
     schemaType = 'tel';
-    schemaLabel = '電話番号 (tel)';
-    fields = [{ label: '番号', value: trimmed.slice(4) }];
+    schemaLabel = t('core.payload.schemas.tel');
+    fields = [{ label: t('core.payload.fields.telNumber'), value: trimmed.slice(4) }];
   } else if (/^smsto?:/i.test(trimmed)) {
     schemaType = 'sms';
-    schemaLabel = 'SMS 送信';
-    fields = [{ label: '内容', value: trimmed }];
+    schemaLabel = t('core.payload.schemas.sms');
+    fields = [{ label: t('core.payload.fields.smsBody'), value: trimmed }];
   } else if (/^geo:/i.test(trimmed)) {
     schemaType = 'geo';
-    schemaLabel = '地理座標 (geo)';
+    schemaLabel = t('core.payload.schemas.geo');
     const coords = trimmed.slice(4).split('?')[0].split(',');
     fields = [
-      { label: '緯度', value: coords[0] ?? '' },
-      { label: '経度', value: coords[1] ?? '' },
+      { label: t('core.payload.fields.geoLat'), value: coords[0] ?? '' },
+      { label: t('core.payload.fields.geoLng'), value: coords[1] ?? '' },
     ];
   } else if (/^(javascript|data|vbscript):/i.test(trimmed)) {
     schemaType = 'url';
-    schemaLabel = '危険なURIスキーム';
+    schemaLabel = t('core.payload.schemas.dangerousScheme');
     findings.push({
       severity: 'danger',
       code: 'DANGEROUS_SCHEME',
-      title: '危険なスキームを検出',
-      detail: 'スクリプト実行や埋め込みデータを引き起こす URI スキームです。絶対に開かないでください。',
+      title: t('core.payload.findings.dangerousSchemeTitle'),
+      detail: t('core.payload.findings.dangerousSchemeDetail'),
     });
   } else if (/^https?:\/\//i.test(trimmed)) {
     schemaType = 'url';
-    schemaLabel = 'Web URL';
+    schemaLabel = t('core.payload.schemas.url');
     try {
       const u = new URL(trimmed);
       fields = [
-        { label: 'プロトコル', value: u.protocol.replace(':', '') },
-        { label: 'ホスト名', value: u.hostname },
-        { label: 'パス', value: u.pathname || '/' },
+        { label: t('core.payload.fields.urlProtocol'), value: u.protocol.replace(':', '') },
+        { label: t('core.payload.fields.urlHost'), value: u.hostname },
+        { label: t('core.payload.fields.urlPath'), value: u.pathname || '/' },
       ];
-      if (u.port) fields.push({ label: 'ポート', value: u.port });
-      if (u.search) fields.push({ label: 'クエリ', value: u.search });
-      if (u.hash) fields.push({ label: 'フラグメント', value: u.hash });
+      if (u.port) fields.push({ label: t('core.payload.fields.urlPort'), value: u.port });
+      if (u.search) fields.push({ label: t('core.payload.fields.urlQuery'), value: u.search });
+      if (u.hash) fields.push({ label: t('core.payload.fields.urlHash'), value: u.hash });
 
       if (u.protocol === 'http:') {
         findings.push({
           severity: 'warning',
           code: 'HTTP_PLAINTEXT',
-          title: '暗号化されていない HTTP URL',
-          detail: 'HTTPS ではないため通信の盗聴・改ざんの可能性があります。',
+          title: t('core.payload.findings.httpTitle'),
+          detail: t('core.payload.findings.httpDetail'),
         });
       }
       if (u.hostname.includes('xn--')) {
         findings.push({
           severity: 'warning',
           code: 'PUNYCODE_IDN',
-          title: 'Punycode (国際化ドメイン) を検出',
-          detail: `実ホスト名 "${u.hostname}" はホモグラフ攻撃（似た文字による偽装）に注意が必要です。`,
+          title: t('core.payload.findings.punycodeTitle'),
+          detail: t('core.payload.findings.punycodeDetail', { host: u.hostname }),
         });
       }
       if (/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname) || u.hostname.startsWith('[')) {
         findings.push({
           severity: 'warning',
           code: 'IP_HOST',
-          title: 'IPアドレス直指定のURL',
-          detail: '通常の正規サイトではなく、フィッシングや内部ネットワーク誘導に利用されることがあります。',
+          title: t('core.payload.findings.ipHostTitle'),
+          detail: t('core.payload.findings.ipHostDetail'),
         });
       }
       if (u.username || u.password) {
         findings.push({
           severity: 'danger',
           code: 'USERINFO_URL',
-          title: 'URLにユーザー情報 (@) を含みます',
-          detail: '"@" の前を正規ドメインに見せかけて実際の接続先を隠す手法に注意してください。',
+          title: t('core.payload.findings.userinfoTitle'),
+          detail: t('core.payload.findings.userinfoDetail'),
         });
       }
       if (SHORTENER_HOSTS.has(u.hostname.toLowerCase())) {
         findings.push({
           severity: 'warning',
           code: 'URL_SHORTENER',
-          title: '短縮URLサービスを検出',
-          detail: '最終的なリダイレクト先を事前に確認することをおすすめします。',
+          title: t('core.payload.findings.shortenerTitle'),
+          detail: t('core.payload.findings.shortenerDetail'),
         });
       }
       if (/(redirect|url|next|goto|return)=https?/i.test(u.search)) {
         findings.push({
           severity: 'warning',
           code: 'OPEN_REDIRECT_PARAM',
-          title: 'リダイレクトパラメータを検出',
-          detail: 'クエリ文字列内に別のURLが埋め込まれています。',
+          title: t('core.payload.findings.openRedirectTitle'),
+          detail: t('core.payload.findings.openRedirectDetail'),
         });
       }
     } catch {
@@ -300,8 +338,8 @@ export function analyzePayload(text: string, segments: DecodedSegment[]): Payloa
     findings.push({
       severity: 'info',
       code: 'NO_ISSUES',
-      title: '既知の危険パターンは検出されませんでした',
-      detail: 'URLスキーム、Punycode、不可視文字、双方向制御文字の自動チェックを通過しました。',
+      title: t('core.payload.findings.noIssuesTitle'),
+      detail: t('core.payload.findings.noIssuesDetail'),
     });
   }
 

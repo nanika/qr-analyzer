@@ -27,6 +27,7 @@ import { estimateSharpness, rgbaToGray } from './image/preprocess';
 import { buildModulesFromRaw, renderRectifiedDataUrl, sampleModuleGrid, type RawSampleGrid } from './image/sample';
 import { buildQualityReport } from './analyze/quality';
 import { analyzePayload } from './analyze/payload';
+import { getCoreT, type Locale } from '../i18n';
 
 function generateId(): string {
   return `qr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -43,7 +44,8 @@ function runStructuralDecode(
   raw: RawSampleGrid,
   imageSharpness: number,
   detection: DetectedCorners | undefined,
-  forceMirrored = false
+  forceMirrored = false,
+  locale?: Locale
 ): {
   stage: QRAnalysisResult['stage'];
   stageMessage: string;
@@ -64,6 +66,7 @@ function runStructuralDecode(
   payload?: QRAnalysisResult['payload'];
   warnings: string[];
 } {
+  const t = getCoreT(locale);
   const warnings: string[] = [];
   const version = Math.max(1, Math.min(40, dimensionToVersion(dimension)));
   const effDim = versionToDimension(version);
@@ -94,13 +97,16 @@ function runStructuralDecode(
 
   if (!formatInfo.valid) {
     warnings.push(
-      `フォーマット情報の誤りが訂正限界を超えました (最小ハミング距離 A:${formatInfo.hammingDistanceA}, B:${formatInfo.hammingDistanceB})。最寄りの候補で部分解析を続行します。`
+      t('core.analyze.formatExceeded', {
+        dA: formatInfo.hammingDistanceA,
+        dB: formatInfo.hammingDistanceB,
+      })
     );
   } else if (!formatInfo.copiesMatch) {
-    warnings.push('フォーマット情報の2箇所 (A/B) に不一致があり、BCH(15,5) 誤り訂正で修復しました。');
+    warnings.push(t('core.analyze.formatRepaired'));
   }
   if (versionInfo.applicable && !versionInfo.valid) {
-    warnings.push('バージョン情報 (V7+) のBCH(18,6)検証にエラーがあります。');
+    warnings.push(t('core.analyze.versionInvalid'));
   }
 
   const ecLevel = formatInfo.ecLevel;
@@ -195,7 +201,9 @@ function runStructuralDecode(
       blk.dataCodewords,
       blk.ecCodewords,
       blk.blockIndex,
-      blk.group
+      blk.group,
+      [],
+      locale
     );
     rsBlocks.push(res);
     totalErrorCapacity += res.maxCorrectableErrors;
@@ -259,9 +267,9 @@ function runStructuralDecode(
   if (formatInfo.valid) markFormatCorrected(formatInfo.correctedBits);
 
   // 9. Decode bitstream & payload
-  const bitstream = decodeBitstream(correctedDataStream, version, remainderBits);
+  const bitstream = decodeBitstream(correctedDataStream, version, remainderBits, locale);
   const payload = allBlocksOk && bitstream.primaryText
-    ? analyzePayload(bitstream.primaryText, bitstream.segments)
+    ? analyzePayload(bitstream.primaryText, bitstream.segments, locale)
     : undefined;
 
   // 10. Quality report
@@ -275,19 +283,23 @@ function runStructuralDecode(
     detection,
     totalCorrectedCodewords,
     totalErrorCapacity,
-    allBlocksOk
+    allBlocksOk,
+    locale
   );
 
   let stage: QRAnalysisResult['stage'] = 'decoded';
-  let stageMessage = `デコード完了 (V${version} / EC-${ecLevel} / Mask ${maskPattern})`;
+  let stageMessage: string = t('core.analyze.stageDecoded', { version, ecLevel, mask: maskPattern });
   if (!formatInfo.valid) {
     stage = 'sampled-only';
-    stageMessage = 'フォーマット情報の復号に失敗（ドットパターン・推測構造を表示中）';
+    stageMessage = t('core.analyze.stageFormatFailed');
   } else if (!allBlocksOk) {
     stage = 'rs-failed';
-    stageMessage = 'Reed-Solomon 誤り訂正が限界超過（イレイジャ復号実験または閾値調整をお試しください）';
+    stageMessage = t('core.analyze.stageRsFailed');
   } else if (totalCorrectedCodewords > 0) {
-    stageMessage = `デコード完了 — RS訂正で ${totalCorrectedCodewords} コードワード (${totalCorrectedBits} ドット) を修復`;
+    stageMessage = t('core.analyze.stageDecodedRepaired', {
+      codewords: totalCorrectedCodewords,
+      bits: totalCorrectedBits,
+    });
   }
 
   return {
@@ -312,6 +324,14 @@ function runStructuralDecode(
   };
 }
 
+export interface CandidateSummary {
+  id: number;
+  label: string;
+  version: number;
+  dimension: number;
+  inverted: boolean;
+}
+
 /**
  * Full image analysis entry point.
  */
@@ -321,8 +341,10 @@ export function analyzeImageData(
   sourceType: QRAnalysisResult['sourceType'],
   originalImageUrl: string,
   samplingParams: SamplingParams = DEFAULT_SAMPLING_PARAMS,
-  candidateIndex = 0
-): { result: QRAnalysisResult; candidateCount: number; candidates: Array<{ id: number; label: string }> } {
+  candidateIndex = 0,
+  locale?: Locale
+): { result: QRAnalysisResult; candidateCount: number; candidates: CandidateSummary[] } {
+  const t = getCoreT(locale);
   const t0 = performance.now();
   const { width, height, data } = imageData;
   const gray = rgbaToGray(data, width, height);
@@ -336,7 +358,7 @@ export function analyzeImageData(
     const raw = sampleModuleGrid(gray, homography, dimension, corners.inverted, samplingParams);
     const baseModules = buildModulesFromRaw(raw, samplingParams);
 
-    let decoded = runStructuralDecode(baseModules, dimension, raw, sharpness, corners, false);
+    let decoded = runStructuralDecode(baseModules, dimension, raw, sharpness, corners, false, locale);
 
     // If normal decode failed, try mirrored (transposed) QR automatically
     if (decoded.stage !== 'decoded') {
@@ -346,23 +368,24 @@ export function analyzeImageData(
         raw,
         sharpness,
         { ...corners, mirrored: true },
-        true
+        true,
+        locale
       );
       if (mirroredTry.stage === 'decoded' || (mirroredTry.formatInfo.valid && !decoded.formatInfo.valid)) {
         decoded = mirroredTry;
         corners.mirrored = true;
-        decoded.warnings.unshift('左右反転（ミラー）QRコードとして自動検出・補正しました。');
+        decoded.warnings.unshift(t('core.analyze.mirroredAuto'));
       }
     }
 
     if (corners.inverted) {
-      decoded.warnings.unshift('白黒反転 QR コードとして自動検出・正規化しました。');
+      decoded.warnings.unshift(t('core.analyze.invertedAuto'));
     }
 
     return { item, corners, raw, decoded };
   };
 
-  let detected = detectQRCandidates(data, gray, { thorough: false });
+  let detected = detectQRCandidates(data, gray, { thorough: false, locale });
 
   const pickBestIndex = (list: typeof detected) => {
     if (list.length === 0) return null;
@@ -395,7 +418,7 @@ export function analyzeImageData(
 
   // If fast pass failed to decode, run thorough multi-angle/perspective search for still images
   if ((!picked || picked.evaluated.decoded.stage !== 'decoded') && sourceType !== 'camera') {
-    const thoroughDetected = detectQRCandidates(data, gray, { thorough: true });
+    const thoroughDetected = detectQRCandidates(data, gray, { thorough: true, locale });
     const thoroughPicked = pickBestIndex(thoroughDetected);
     if (
       thoroughPicked &&
@@ -418,7 +441,7 @@ export function analyzeImageData(
         sourceName,
         sourceType,
         stage: 'failed-detection',
-        stageMessage: '画像内に QR コードの Finder パターンを検出できませんでした',
+        stageMessage: t('core.analyze.failedDetection'),
         imageWidth: width,
         imageHeight: height,
         originalImageUrl,
@@ -433,8 +456,8 @@ export function analyzeImageData(
         totalErrorCapacity: 0,
         totalCorrectedBits: 0,
         warnings: [
-          'Finderパターン(1:1:3:1:1)の比率が鮮明に写るように撮影・トリミングしてください。',
-          '反射や影が強い場合は斜めから撮影すると改善することがあります。',
+          t('core.analyze.failedHintFinder'),
+          t('core.analyze.failedHintGlare'),
         ],
         elapsedMs: performance.now() - t0,
       },
@@ -447,7 +470,13 @@ export function analyzeImageData(
     detected.unshift(winner);
   }
 
-  const candidates = detected.map((d, idx) => ({ id: idx, label: d.candidate.label }));
+  const candidates: CandidateSummary[] = detected.map((d, idx) => ({
+    id: idx,
+    label: d.candidate.label,
+    version: dimensionToVersion(d.dimension),
+    dimension: d.dimension,
+    inverted: d.candidate.corners.inverted,
+  }));
   const { item: chosen, corners, raw, decoded } = picked.evaluated;
   const { dimension, homography } = chosen;
 
@@ -488,14 +517,26 @@ export function analyzeImageData(
 }
 
 /**
- * Re-run dot classification and structural decode with updated thresholds
- * using cached raw luminance samples (ultra-fast for real-time sliders).
+ * Re-run dot classification and structural decode with updated thresholds or locale
+ * using cached raw luminance samples (ultra-fast for real-time sliders & language switching).
  */
 export function reclassifyAnalysis(
   prev: QRAnalysisResult,
-  newParams: SamplingParams
+  newParams: SamplingParams,
+  locale?: Locale
 ): QRAnalysisResult {
-  if (!prev._rawSamples || prev.dimension === 0) return prev;
+  const t = getCoreT(locale);
+  if (!prev._rawSamples || prev.dimension === 0) {
+    if (prev.stage === 'failed-detection') {
+      return {
+        ...prev,
+        stageMessage: t('core.analyze.failedDetection'),
+        warnings: [t('core.analyze.failedHintFinder'), t('core.analyze.failedHintGlare')],
+        samplingParams: { ...newParams },
+      };
+    }
+    return prev;
+  }
   const t0 = performance.now();
   const raw: RawSampleGrid = {
     dimension: prev.dimension,
@@ -508,8 +549,15 @@ export function reclassifyAnalysis(
     raw,
     prev._rawSamples.imageSharpness,
     prev.detection,
-    prev.detection?.mirrored ?? false
+    prev.detection?.mirrored ?? false,
+    locale
   );
+  if (prev.detection?.mirrored) {
+    decoded.warnings.unshift(t('core.analyze.mirroredAuto'));
+  }
+  if (prev.detection?.inverted) {
+    decoded.warnings.unshift(t('core.analyze.invertedAuto'));
+  }
   return {
     ...prev,
     ...decoded,
@@ -524,7 +572,8 @@ export function reclassifyAnalysis(
  */
 export function analyzeBinaryMatrix(
   matrix: (0 | 1)[][],
-  sourceName = 'synthetic-qr'
+  sourceName = 'synthetic-qr',
+  locale?: Locale
 ): QRAnalysisResult {
   const dimension = matrix.length;
   const total = dimension * dimension;
@@ -569,7 +618,7 @@ export function analyzeBinaryMatrix(
 
   const params: SamplingParams = { ...DEFAULT_SAMPLING_PARAMS };
   const baseModules = buildModulesFromRaw(raw, params);
-  const decoded = runStructuralDecode(baseModules, dimension, raw, 5000, undefined, false);
+  const decoded = runStructuralDecode(baseModules, dimension, raw, 5000, undefined, false, locale);
 
   return {
     id: generateId(),
@@ -603,7 +652,8 @@ export function analyzeBinaryMatrix(
  */
 export function runErasureSimulation(
   result: QRAnalysisResult,
-  minAmbiguousBits: number
+  minAmbiguousBits: number,
+  locale?: Locale
 ): ErasureSimulationResult {
   if (!result.version || !result.ecLevel || result.rsBlocks.length === 0) {
     return {
@@ -641,7 +691,8 @@ export function runErasureSimulation(
       blk.ecCodewords,
       blk.blockIndex,
       blk.group,
-      erasures
+      erasures,
+      locale
     );
     blocks.push(decoded);
     if (!decoded.success) allOk = false;
@@ -652,7 +703,7 @@ export function runErasureSimulation(
 
   let decodedTextPreview: string | undefined;
   if (allOk) {
-    const bs = decodeBitstream(dataStream, result.version, result.bitstream?.remainderBits ?? []);
+    const bs = decodeBitstream(dataStream, result.version, result.bitstream?.remainderBits ?? [], locale);
     decodedTextPreview = bs.primaryText;
   }
 
