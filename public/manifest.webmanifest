@@ -2,13 +2,14 @@
   "name": "QR Deep Inspector — QRコード解析ツール",
   "short_name": "QR Inspector",
   "description": "ドットパターン3値解析・ISO/IEC 18004構造分解・RS誤り訂正可視化アプリ",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#F4F6F9",
   "theme_color": "#0F4C81",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
