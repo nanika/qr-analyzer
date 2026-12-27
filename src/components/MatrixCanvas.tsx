@@ -1,0 +1,641 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Grid, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import type { ModuleRole, ModuleSample, QRAnalysisResult } from '../core/types';
+
+export type ViewLayer =
+  | 'dots'
+  | 'roles'
+  | 'diff'
+  | 'confidence'
+  | 'unmasked'
+  | 'mask'
+  | 'rectified'
+  | 'original';
+
+const LAYER_OPTIONS: Array<{ id: ViewLayer; label: string }> = [
+  { id: 'dots', label: '3値ドット (白/黒/不明瞭)' },
+  { id: 'roles', label: '機能領域マップ' },
+  { id: 'diff', label: 'RS訂正 Diff' },
+  { id: 'confidence', label: '信頼度マップ' },
+  { id: 'unmasked', label: 'マスク解除後' },
+  { id: 'mask', label: 'マスクのみ' },
+  { id: 'rectified', label: '補正済元画像' },
+  { id: 'original', label: '元画像・検出枠' },
+];
+
+export const ROLE_COLORS: Record<ModuleRole, { bg: string; label: string }> = {
+  finder: { bg: '#1e40af', label: 'Finder' },
+  separator: { bg: '#94a3b8', label: 'Separator' },
+  timing: { bg: '#0d9488', label: 'Timing' },
+  alignment: { bg: '#4338ca', label: 'Alignment' },
+  darkModule: { bg: '#312e81', label: 'Dark Module' },
+  format: { bg: '#d97706', label: 'Format Info' },
+  version: { bg: '#be185d', label: 'Version Info' },
+  data: { bg: '#059669', label: 'Data' },
+  ec: { bg: '#0284c7', label: 'EC (RS)' },
+  remainder: { bg: '#64748b', label: 'Remainder' },
+};
+
+interface MatrixCanvasProps {
+  analysis: QRAnalysisResult;
+  layer: ViewLayer;
+  onLayerChange: (layer: ViewLayer) => void;
+  selectedCodewordIndex: number | null;
+  onSelectCodeword: (idx: number | null) => void;
+  erasedCodewordSet?: Set<number>;
+}
+
+function confidenceColor(conf: number): string {
+  // Low confidence = crimson/amber, high confidence = crisp emerald
+  if (conf < 0.35) return '#dc2626';
+  if (conf < 0.6) return '#f59e0b';
+  if (conf < 0.82) return '#84cc16';
+  return '#059669';
+}
+
+export function MatrixCanvas({
+  analysis,
+  layer,
+  onLayerChange,
+  selectedCodewordIndex,
+  onSelectCodeword,
+  erasedCodewordSet,
+}: MatrixCanvasProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const [showGrid, setShowGrid] = useState(true);
+  const [hoverCell, setHoverCell] = useState<ModuleSample | null>(null);
+  const [loadedOrig, setLoadedOrig] = useState<HTMLImageElement | null>(null);
+  const [loadedRect, setLoadedRect] = useState<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+    setHoverCell(null);
+  }, [analysis.id]);
+
+  useEffect(() => {
+    if (!analysis.originalImageUrl) {
+      setLoadedOrig(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => setLoadedOrig(img);
+    img.src = analysis.originalImageUrl;
+  }, [analysis.originalImageUrl]);
+
+  useEffect(() => {
+    if (!analysis.rectifiedImageUrl) {
+      setLoadedRect(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => setLoadedRect(img);
+    img.src = analysis.rectifiedImageUrl;
+  }, [analysis.rectifiedImageUrl]);
+
+  const effectiveLayer: ViewLayer =
+    analysis.dimension === 0 ? 'original' : layer;
+
+  const baseSize = 364;
+  const marginModules = analysis.rectifiedMarginModules || 2;
+  const totalMod = analysis.dimension + marginModules * 2;
+  const cellPx = analysis.dimension > 0 ? baseSize / totalMod : 1;
+
+  const activeCellsSet = useMemo(() => {
+    const s = new Set<string>();
+    const targetCw = hoverCell?.interleavedCodewordIndex ?? selectedCodewordIndex;
+    if (targetCw !== null && targetCw !== undefined) {
+      const cw = analysis.codewords[targetCw];
+      if (cw) {
+        for (const c of cw.cells) s.add(`${c.row}:${c.col}`);
+      }
+    }
+    return s;
+  }, [hoverCell, selectedCodewordIndex, analysis.codewords]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = baseSize * dpr;
+    canvas.height = baseSize * dpr;
+    canvas.style.width = `${baseSize}px`;
+    canvas.style.height = `${baseSize}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, baseSize, baseSize);
+
+    // Original photo with detected quad & finder markers
+    if (effectiveLayer === 'original') {
+      if (loadedOrig) {
+        const scale = Math.min(baseSize / loadedOrig.width, baseSize / loadedOrig.height);
+        const w = loadedOrig.width * scale;
+        const h = loadedOrig.height * scale;
+        const ox = (baseSize - w) / 2;
+        const oy = (baseSize - h) / 2;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, baseSize, baseSize);
+        ctx.drawImage(loadedOrig, ox, oy, w, h);
+
+        if (analysis.detection) {
+          const d = analysis.detection;
+          const mapPt = (p: { x: number; y: number }) => ({ x: ox + p.x * scale, y: oy + p.y * scale });
+          const tl = mapPt(d.topLeft);
+          const tr = mapPt(d.topRight);
+          const br = mapPt(d.bottomRight);
+          const bl = mapPt(d.bottomLeft);
+
+          ctx.strokeStyle = '#059669';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(tl.x, tl.y);
+          ctx.lineTo(tr.x, tr.y);
+          ctx.lineTo(br.x, br.y);
+          ctx.lineTo(bl.x, bl.y);
+          ctx.closePath();
+          ctx.stroke();
+
+          for (const [label, pt, color] of [
+            ['TL', d.finderTopLeft, '#0f4c81'],
+            ['TR', d.finderTopRight, '#0284c7'],
+            ['BL', d.finderBottomLeft, '#0d9488'],
+          ] as const) {
+            const p = mapPt(pt);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 8px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, p.x, p.y + 0.5);
+          }
+
+          if (d.alignmentHint) {
+            const ap = mapPt(d.alignmentHint);
+            ctx.strokeStyle = '#d97706';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(ap.x, ap.y, 6, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else {
+        ctx.fillStyle = '#6b7280';
+        ctx.font = '13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('元画像なし', baseSize / 2, baseSize / 2);
+      }
+      return;
+    }
+
+    // Background for module layers
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, baseSize, baseSize);
+
+    if (effectiveLayer === 'rectified' && loadedRect) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(loadedRect, 0, 0, baseSize, baseSize);
+    }
+
+    const dim = analysis.dimension;
+    for (let r = 0; r < dim; r++) {
+      for (let c = 0; c < dim; c++) {
+        const m = analysis.modules[r][c];
+        const x = (c + marginModules) * cellPx;
+        const y = (r + marginModules) * cellPx;
+
+        if (effectiveLayer === 'dots') {
+          if (m.dotClass === 'ambiguous') {
+            ctx.fillStyle = m.observedBit === 1 ? '#b45309' : '#fde68a';
+            ctx.fillRect(x, y, cellPx, cellPx);
+            // Diagonal crosshatch to make ambiguous modules unmistakable
+            ctx.strokeStyle = m.observedBit === 1 ? '#fde68a' : '#b45309';
+            ctx.lineWidth = Math.max(0.8, cellPx * 0.12);
+            ctx.beginPath();
+            ctx.moveTo(x + cellPx * 0.15, y + cellPx * 0.85);
+            ctx.lineTo(x + cellPx * 0.85, y + cellPx * 0.15);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = m.dotClass === 'black' ? '#0f172a' : '#f8fafc';
+            ctx.fillRect(x, y, cellPx, cellPx);
+          }
+        } else if (effectiveLayer === 'roles') {
+          const role = m.role ?? 'data';
+          const color = ROLE_COLORS[role].bg;
+          ctx.fillStyle = color;
+          ctx.globalAlpha = m.observedBit === 1 ? 0.92 : 0.28;
+          ctx.fillRect(x, y, cellPx, cellPx);
+          ctx.globalAlpha = 1;
+        } else if (effectiveLayer === 'diff') {
+          if (m.wasCorrected) {
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(x, y, cellPx, cellPx);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1, cellPx * 0.14);
+            ctx.beginPath();
+            ctx.moveTo(x + cellPx * 0.2, y + cellPx * 0.2);
+            ctx.lineTo(x + cellPx * 0.8, y + cellPx * 0.8);
+            ctx.moveTo(x + cellPx * 0.8, y + cellPx * 0.2);
+            ctx.lineTo(x + cellPx * 0.2, y + cellPx * 0.8);
+            ctx.stroke();
+          } else if (m.dotClass === 'ambiguous') {
+            ctx.fillStyle = m.observedBit === 1 ? '#64748b' : '#fef3c7';
+            ctx.fillRect(x, y, cellPx, cellPx);
+          } else {
+            ctx.fillStyle = m.observedBit === 1 ? '#334155' : '#f1f5f9';
+            ctx.fillRect(x, y, cellPx, cellPx);
+          }
+        } else if (effectiveLayer === 'confidence') {
+          ctx.fillStyle = confidenceColor(m.confidence);
+          ctx.fillRect(x, y, cellPx, cellPx);
+        } else if (effectiveLayer === 'unmasked') {
+          const isData = m.role === 'data' || m.role === 'ec' || m.role === 'remainder';
+          const bit = isData ? (m.unmaskedBit ?? m.observedBit) : m.observedBit;
+          ctx.fillStyle = isData
+            ? bit === 1 ? '#0f172a' : '#ffffff'
+            : bit === 1 ? '#94a3b8' : '#f1f5f9';
+          ctx.fillRect(x, y, cellPx, cellPx);
+        } else if (effectiveLayer === 'mask') {
+          const isData = m.role === 'data' || m.role === 'ec' || m.role === 'remainder';
+          if (isData) {
+            ctx.fillStyle = m.maskBit === 1 ? '#0f4c81' : '#f0f7ff';
+          } else {
+            ctx.fillStyle = '#e5e7eb';
+          }
+          ctx.fillRect(x, y, cellPx, cellPx);
+        }
+
+        // Optional erasure simulation highlight
+        if (
+          erasedCodewordSet &&
+          m.interleavedCodewordIndex !== undefined &&
+          erasedCodewordSet.has(m.interleavedCodewordIndex)
+        ) {
+          ctx.strokeStyle = '#9333ea';
+          ctx.lineWidth = Math.max(1, cellPx * 0.14);
+          ctx.strokeRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+        }
+
+        // Highlight all 8 modules of active/hovered codeword
+        if (activeCellsSet.has(`${r}:${c}`)) {
+          ctx.fillStyle = 'rgba(15, 76, 129, 0.28)';
+          ctx.fillRect(x, y, cellPx, cellPx);
+          ctx.strokeStyle = '#0f4c81';
+          ctx.lineWidth = Math.max(1.2, cellPx * 0.12);
+          ctx.strokeRect(x + 0.6, y + 0.6, cellPx - 1.2, cellPx - 1.2);
+        }
+      }
+    }
+
+    // Crisp hairline module grid
+    if (showGrid && cellPx >= 5) {
+      ctx.strokeStyle = effectiveLayer === 'confidence' ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.12)';
+      ctx.lineWidth = 0.5;
+      for (let i = 0; i <= dim; i++) {
+        const p = (i + marginModules) * cellPx;
+        ctx.beginPath();
+        ctx.moveTo(p, marginModules * cellPx);
+        ctx.lineTo(p, (dim + marginModules) * cellPx);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(marginModules * cellPx, p);
+        ctx.lineTo((dim + marginModules) * cellPx, p);
+        ctx.stroke();
+      }
+    }
+
+    // Quiet zone boundary outline
+    ctx.strokeStyle = 'rgba(15, 76, 129, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(marginModules * cellPx, marginModules * cellPx, dim * cellPx, dim * cellPx);
+    ctx.setLineDash([]);
+
+    // Active hover single cell ring
+    if (hoverCell) {
+      const hx = (hoverCell.col + marginModules) * cellPx;
+      const hy = (hoverCell.row + marginModules) * cellPx;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hx, hy, cellPx, cellPx);
+    }
+  }, [
+    analysis,
+    effectiveLayer,
+    showGrid,
+    hoverCell,
+    loadedOrig,
+    loadedRect,
+    activeCellsSet,
+    erasedCodewordSet,
+    cellPx,
+    marginModules,
+  ]);
+
+  const getCellFromPointer = (clientX: number, clientY: number): ModuleSample | null => {
+    if (analysis.dimension === 0 || effectiveLayer === 'original') return null;
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / (rect.width / baseSize);
+    const y = (clientY - rect.top) / (rect.height / baseSize);
+    const col = Math.floor(x / cellPx - marginModules);
+    const row = Math.floor(y / cellPx - marginModules);
+    if (row >= 0 && row < analysis.dimension && col >= 0 && col < analysis.dimension) {
+      return analysis.modules[row][col];
+    }
+    return null;
+  };
+
+  const handleExportPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `qr-${effectiveLayer}-${analysis.version ? `v${analysis.version}` : 'img'}.png`;
+    a.click();
+  };
+
+  return (
+    <section className="panel" aria-label="QRマトリクスビューア">
+      <div className="panel-header">
+        <div className="panel-title">
+          マトリクス解析ビューア
+          {analysis.dimension > 0 && (
+            <span className="badge badge-neutral mono">
+              {analysis.dimension}×{analysis.dimension}
+              {analysis.version ? ` (V${analysis.version})` : ''}
+            </span>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${showGrid ? 'btn-active' : ''}`}
+            onClick={() => setShowGrid((g) => !g)}
+            disabled={analysis.dimension === 0 || effectiveLayer === 'original'}
+            title="グリッド線を表示/非表示"
+          >
+            <Grid size={13} />
+            グリッド
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={handleExportPng}
+            title="現在の表示レイヤーをPNG保存"
+          >
+            <Download size={13} />
+            画像保存
+          </button>
+        </div>
+      </div>
+
+      <div className="layer-bar" role="tablist" aria-label="表示レイヤー">
+        {LAYER_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            className={`layer-btn ${effectiveLayer === opt.id ? 'active' : ''}`}
+            onClick={() => onLayerChange(opt.id)}
+            disabled={opt.id !== 'original' && analysis.dimension === 0}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        ref={stageRef}
+        className={`canvas-stage ${dragging ? 'dragging' : ''}`}
+        onWheel={(e) => {
+          e.preventDefault();
+          const delta = e.deltaY > 0 ? -0.18 : 0.18;
+          setZoom((z) => Math.max(0.6, Math.min(5, Number((z + delta).toFixed(2)))));
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          setDragging(true);
+          dragStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+        }}
+        onPointerMove={(e) => {
+          const cell = getCellFromPointer(e.clientX, e.clientY);
+          setHoverCell(cell);
+          if (dragging && dragStartRef.current) {
+            setPan({
+              x: dragStartRef.current.panX + (e.clientX - dragStartRef.current.x),
+              y: dragStartRef.current.panY + (e.clientY - dragStartRef.current.y),
+            });
+          }
+        }}
+        onPointerUp={(e) => {
+          const moved = dragStartRef.current
+            ? Math.hypot(e.clientX - dragStartRef.current.x, e.clientY - dragStartRef.current.y)
+            : 0;
+          setDragging(false);
+          dragStartRef.current = null;
+          if (moved < 5) {
+            const cell = getCellFromPointer(e.clientX, e.clientY);
+            if (cell?.interleavedCodewordIndex !== undefined) {
+              onSelectCodeword(
+                selectedCodewordIndex === cell.interleavedCodewordIndex
+                  ? null
+                  : cell.interleavedCodewordIndex
+              );
+            } else {
+              onSelectCodeword(null);
+            }
+          }
+        }}
+        onPointerLeave={() => {
+          setDragging(false);
+          dragStartRef.current = null;
+          setHoverCell(null);
+        }}
+      >
+        <div
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: 'center center',
+            transition: dragging ? 'none' : 'transform 0.08s ease-out',
+            boxShadow: '0 4px 18px rgba(15, 23, 42, 0.08)',
+            borderRadius: 4,
+            overflow: 'hidden',
+          }}
+        >
+          <canvas ref={canvasRef} />
+        </div>
+
+        <div className="canvas-controls">
+          <button
+            type="button"
+            className="btn btn-sm btn-icon"
+            onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.3).toFixed(2))))}
+            aria-label="縮小"
+          >
+            <ZoomOut size={14} />
+          </button>
+          <span className="mono" style={{ fontSize: 11, alignSelf: 'center', padding: '0 4px' }}>
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-icon"
+            onClick={() => setZoom((z) => Math.min(5, Number((z + 0.3).toFixed(2))))}
+            aria-label="拡大"
+          >
+            <ZoomIn size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-icon"
+            onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+            aria-label="表示リセット"
+          >
+            <RotateCcw size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Contextual Legend */}
+      <div className="canvas-legend">
+        {effectiveLayer === 'dots' && (
+          <>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#0f172a' }} />
+              黒 (1)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#f8fafc' }} />
+              白 (0)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#fde68a', borderColor: '#b45309' }} />
+              不明瞭 (斜線)
+            </span>
+          </>
+        )}
+        {effectiveLayer === 'roles' &&
+          (['finder', 'separator', 'timing', 'alignment', 'format', 'version', 'data', 'ec', 'remainder'] as ModuleRole[]).map((role) => (
+            <span key={role} className="legend-item">
+              <span className="legend-swatch" style={{ background: ROLE_COLORS[role].bg }} />
+              {ROLE_COLORS[role].label}
+            </span>
+          ))}
+        {effectiveLayer === 'diff' && (
+          <>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#dc2626' }} />
+              RS / BCH 誤り訂正で修復されたセル ({analysis.totalCorrectedBits} 個)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#fef3c7' }} />
+              不明瞭判定セル
+            </span>
+          </>
+        )}
+        {effectiveLayer === 'confidence' && (
+          <>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#dc2626' }} />
+              低信頼 (&lt;35%)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#f59e0b' }} />
+              注意 (35–60%)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#84cc16' }} />
+              良好 (60–82%)
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch" style={{ background: '#059669' }} />
+              高信頼 (82%+)
+            </span>
+          </>
+        )}
+        {(effectiveLayer === 'unmasked' || effectiveLayer === 'mask') && (
+          <span>
+            {effectiveLayer === 'mask'
+              ? `適用マスクパターン #${analysis.maskPattern ?? '?'}`
+              : 'マスク XOR 解除後の生データ・ECビット（灰枠は固定機能領域）'}
+          </span>
+        )}
+        {effectiveLayer === 'original' && (
+          <span>緑枠: 検出範囲 / 青丸: Finder 中心 / 橙丸: Alignment 基準点</span>
+        )}
+        {effectiveLayer === 'rectified' && (
+          <span>ホモグラフィ射影変換で正方正規化した画像（余白 {marginModules} mod 含む）</span>
+        )}
+      </div>
+
+      {/* Live hovered cell readout */}
+      <div className="cell-readout">
+        {hoverCell ? (
+          <>
+            <span className="readout-kv">
+              <span className="readout-k">座標</span>
+              <span className="readout-v">({hoverCell.row}, {hoverCell.col})</span>
+            </span>
+            <span className="readout-kv">
+              <span className="readout-k">判定</span>
+              <span className="readout-v">
+                {hoverCell.dotClass === 'ambiguous'
+                  ? '不明瞭'
+                  : hoverCell.dotClass === 'black'
+                    ? '黒(1)'
+                    : '白(0)'}
+              </span>
+            </span>
+            <span className="readout-kv">
+              <span className="readout-k">輝度</span>
+              <span className="readout-v">{hoverCell.luminance.toFixed(0)}</span>
+            </span>
+            <span className="readout-kv">
+              <span className="readout-k">σ</span>
+              <span className="readout-v">{hoverCell.stdDev.toFixed(1)}</span>
+            </span>
+            <span className="readout-kv">
+              <span className="readout-k">信頼度</span>
+              <span className="readout-v">{(hoverCell.confidence * 100).toFixed(0)}%</span>
+            </span>
+            {hoverCell.role && (
+              <span className="readout-kv">
+                <span className="readout-k">領域</span>
+                <span className="readout-v">{ROLE_COLORS[hoverCell.role].label}</span>
+              </span>
+            )}
+            {hoverCell.interleavedCodewordIndex !== undefined && (
+              <span className="readout-kv">
+                <span className="readout-k">CW</span>
+                <span className="readout-v">
+                  #{hoverCell.interleavedCodewordIndex} (B{hoverCell.blockIndex}:{hoverCell.blockCodewordIndex})
+                </span>
+              </span>
+            )}
+            {hoverCell.wasCorrected && (
+              <span className="badge badge-err">
+                訂正: {hoverCell.observedBit}→{hoverCell.correctedBit}
+              </span>
+            )}
+          </>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>
+            マトリクス上にカーソルを置くと座標・輝度・分散・信頼度・所属コードワードを表示します（クリックでバイト選択）
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}

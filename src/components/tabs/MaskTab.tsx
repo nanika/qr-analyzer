@@ -1,0 +1,117 @@
+import { useEffect, useRef } from 'react';
+import type { QRAnalysisResult } from '../../core/types';
+import { evaluateMask } from '../../core/qr/tables';
+
+interface MaskTabProps {
+  analysis: QRAnalysisResult;
+}
+
+function MiniMaskPattern({ mask }: { mask: number }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const size = 12;
+    const cell = c.width / size;
+    for (let r = 0; r < size; r++) {
+      for (let col = 0; col < size; col++) {
+        ctx.fillStyle = evaluateMask(mask, r, col) ? '#0f4c81' : '#f1f5f9';
+        ctx.fillRect(col * cell, r * cell, cell, cell);
+      }
+    }
+  }, [mask]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={60}
+      height={60}
+      style={{ width: 52, height: 52, borderRadius: 3, border: '1px solid var(--border)', display: 'block', margin: '0 auto 4px' }}
+    />
+  );
+}
+
+export function MaskTab({ analysis }: MaskTabProps) {
+  if (analysis.maskPenalties.length === 0) {
+    return (
+      <div className="empty-state">
+        マスク評価データがありません。
+      </div>
+    );
+  }
+
+  const actual = analysis.maskPenalties.find((m) => m.isActual);
+  const optimal = analysis.maskPenalties.find((m) => m.isOptimal);
+
+  return (
+    <div>
+      <div className="section-block">
+        <div className="section-heading">
+          <span>マスクパターン 8種プレビュー</span>
+          {actual && (
+            <span className={`badge ${actual.isOptimal ? 'badge-ok' : 'badge-neutral'}`}>
+              実適用 #{actual.mask} {actual.isOptimal ? '(最適)' : `(最小スコアは #${optimal?.mask})`}
+            </span>
+          )}
+        </div>
+        <div className="mask-grid">
+          {analysis.maskPenalties.map((m) => (
+            <div
+              key={m.mask}
+              className={`mask-card ${m.isActual ? 'actual' : ''} ${m.isOptimal ? 'optimal' : ''}`}
+            >
+              <MiniMaskPattern mask={m.mask} />
+              <div className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
+                #{m.mask}
+                {m.isActual ? ' ★' : ''}
+              </div>
+              <div className="mono" style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                {m.total} pt
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="section-block">
+        <h3 className="section-heading">ISO/IEC 18004 ペナルティスコア比較 (低いほど良好)</h3>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Mask</th>
+                <th>R1<br />(連続)</th>
+                <th>R2<br />(2×2)</th>
+                <th>R3<br />(疑似Finder)</th>
+                <th>R4<br />(黒比率)</th>
+                <th>合計</th>
+                <th>黒率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {analysis.maskPenalties.map((m) => (
+                <tr key={m.mask} className={m.isActual ? 'highlight-row' : undefined}>
+                  <td className="mono" style={{ whiteSpace: 'nowrap', fontWeight: m.isActual ? 700 : 400 }}>
+                    #{m.mask} {m.isActual && <span className="badge badge-neutral">使用</span>}
+                    {m.isOptimal && <span className="badge badge-ok" style={{ marginLeft: 3 }}>最小</span>}
+                  </td>
+                  <td className="mono">{m.rule1}</td>
+                  <td className="mono">{m.rule2}</td>
+                  <td className="mono">{m.rule3}</td>
+                  <td className="mono">{m.rule4}</td>
+                  <td className="mono" style={{ fontWeight: 700 }}>{m.total}</td>
+                  <td className="mono">{(m.darkRatio * 100).toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
+          ※ エンコーダによっては独自ヒューリスティックで最小スコア以外のマスクを選ぶことがあります。
+        </div>
+      </div>
+    </div>
+  );
+}
