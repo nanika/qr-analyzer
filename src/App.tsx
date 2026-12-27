@@ -74,6 +74,7 @@ export default function App() {
   } | null>(null);
 
   const [analysis, setAnalysis] = useState<QRAnalysisResult | null>(null);
+  const [hasLastImage, setHasLastImage] = useState(false);
   const [candidates, setCandidates] = useState<CandidateSummary[]>([]);
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [activePresetId, setActivePresetId] = useState<string>('logo-damage');
@@ -151,6 +152,7 @@ export default function App() {
         presetId: meta?.presetId,
         capturedAt: meta?.capturedAt,
       };
+      setHasLastImage(true);
       const { result, candidates: cands } = analyzeImageData(
         imageData,
         name,
@@ -491,7 +493,7 @@ export default function App() {
       </div>
 
       {/* Multi-QR Candidate Selector */}
-      {candidates.length > 1 && lastImageRef.current && (
+      {candidates.length > 1 && hasLastImage && (
         <div className="sample-strip" style={{ paddingTop: 6 }}>
           <span className="sample-strip-label">{t('candidates.stripLabel')}</span>
           {candidates.map((c, idx) => (

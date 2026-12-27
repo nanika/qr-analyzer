@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { ModuleRole, QRAnalysisResult } from '../../core/types';
-import { ROLE_COLORS } from '../MatrixCanvas';
+import { ROLE_COLORS } from '../roleColors';
 
 interface DotQualityTabProps {
   analysis: QRAnalysisResult;

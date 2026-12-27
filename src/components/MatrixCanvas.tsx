@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Download, Grid, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { ModuleRole, ModuleSample, QRAnalysisResult } from '../core/types';
 
+import { ROLE_COLORS } from './roleColors';
+
 export type ViewLayer =
   | 'dots'
   | 'roles'
@@ -23,19 +25,6 @@ const LAYER_OPTIONS: Array<{ id: ViewLayer; labelKey: `matrix.layers.${ViewLayer
   { id: 'rectified', labelKey: 'matrix.layers.rectified' },
   { id: 'original', labelKey: 'matrix.layers.original' },
 ];
-
-export const ROLE_COLORS: Record<ModuleRole, { bg: string; label: string }> = {
-  finder: { bg: '#1e40af', label: 'Finder' },
-  separator: { bg: '#94a3b8', label: 'Separator' },
-  timing: { bg: '#0d9488', label: 'Timing' },
-  alignment: { bg: '#4338ca', label: 'Alignment' },
-  darkModule: { bg: '#312e81', label: 'Dark Module' },
-  format: { bg: '#d97706', label: 'Format Info' },
-  version: { bg: '#be185d', label: 'Version Info' },
-  data: { bg: '#059669', label: 'Data' },
-  ec: { bg: '#0284c7', label: 'EC (RS)' },
-  remainder: { bg: '#64748b', label: 'Remainder' },
-};
 
 interface MatrixCanvasProps {
   analysis: QRAnalysisResult;
@@ -65,39 +54,76 @@ export function MatrixCanvas({
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [viewState, setViewState] = useState<{
+    analysisId: string;
+    zoom: number;
+    pan: { x: number; y: number };
+  }>({ analysisId: analysis.id, zoom: 1, pan: { x: 0, y: 0 } });
+  const zoom = viewState.analysisId === analysis.id ? viewState.zoom : 1;
+  const pan = viewState.analysisId === analysis.id ? viewState.pan : { x: 0, y: 0 };
+
+  const setZoom = (next: number | ((prev: number) => number)) => {
+    setViewState((prev) => {
+      const curZoom = prev.analysisId === analysis.id ? prev.zoom : 1;
+      const curPan = prev.analysisId === analysis.id ? prev.pan : { x: 0, y: 0 };
+      const resolved = typeof next === 'function' ? next(curZoom) : next;
+      return { analysisId: analysis.id, zoom: resolved, pan: curPan };
+    });
+  };
+
+  const setPan = (next: { x: number; y: number }) => {
+    setViewState((prev) => ({
+      analysisId: analysis.id,
+      zoom: prev.analysisId === analysis.id ? prev.zoom : 1,
+      pan: next,
+    }));
+  };
+
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [showGrid, setShowGrid] = useState(true);
-  const [hoverCell, setHoverCell] = useState<ModuleSample | null>(null);
-  const [loadedOrig, setLoadedOrig] = useState<HTMLImageElement | null>(null);
-  const [loadedRect, setLoadedRect] = useState<HTMLImageElement | null>(null);
+  const [hoverState, setHoverState] = useState<{ analysisId: string; cell: ModuleSample | null }>({
+    analysisId: analysis.id,
+    cell: null,
+  });
+  const hoverCell = hoverState.analysisId === analysis.id ? hoverState.cell : null;
+  const setHoverCell = (cell: ModuleSample | null) => {
+    setHoverState({ analysisId: analysis.id, cell });
+  };
+
+  const [origEntry, setOrigEntry] = useState<{ url: string; img: HTMLImageElement } | null>(null);
+  const [rectEntry, setRectEntry] = useState<{ url: string; img: HTMLImageElement } | null>(null);
+  const loadedOrig =
+    analysis.originalImageUrl && origEntry?.url === analysis.originalImageUrl ? origEntry.img : null;
+  const loadedRect =
+    analysis.rectifiedImageUrl && rectEntry?.url === analysis.rectifiedImageUrl ? rectEntry.img : null;
 
   useEffect(() => {
-    setPan({ x: 0, y: 0 });
-    setZoom(1);
-    setHoverCell(null);
-  }, [analysis.id]);
-
-  useEffect(() => {
-    if (!analysis.originalImageUrl) {
-      setLoadedOrig(null);
-      return;
-    }
+    const url = analysis.originalImageUrl;
+    if (!url) return;
+    let cancelled = false;
     const img = new Image();
-    img.onload = () => setLoadedOrig(img);
-    img.src = analysis.originalImageUrl;
+    img.onload = () => {
+      if (!cancelled) setOrigEntry({ url, img });
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
   }, [analysis.originalImageUrl]);
 
   useEffect(() => {
-    if (!analysis.rectifiedImageUrl) {
-      setLoadedRect(null);
-      return;
-    }
+    const url = analysis.rectifiedImageUrl;
+    if (!url) return;
+    let cancelled = false;
     const img = new Image();
-    img.onload = () => setLoadedRect(img);
-    img.src = analysis.rectifiedImageUrl;
+    img.onload = () => {
+      if (!cancelled) setRectEntry({ url, img });
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
   }, [analysis.rectifiedImageUrl]);
 
   const effectiveLayer: ViewLayer =

@@ -179,7 +179,7 @@ export function analyzePayload(
   if (hasFnc1) {
     schemaType = 'gs1';
     schemaLabel = t('core.payload.schemas.gs1');
-    fields = [{ label: t('core.payload.fields.gs1Body'), value: trimmed.replace(/\x1d/g, '<GS>') }];
+    fields = [{ label: t('core.payload.fields.gs1Body'), value: trimmed.replaceAll('\u001d', '<GS>') }];
   } else if (/^WIFI:/i.test(trimmed)) {
     schemaType = 'wifi';
     schemaLabel = t('core.payload.schemas.wifi');
