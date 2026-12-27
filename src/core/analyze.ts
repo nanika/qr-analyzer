@@ -328,10 +328,87 @@ export function analyzeImageData(
   const gray = rgbaToGray(data, width, height);
   const sharpness = estimateSharpness(gray);
 
-  const detected = detectQRCandidates(data, gray);
-  const candidates = detected.map((d, idx) => ({ id: idx, label: d.candidate.label }));
+  const decodeCandidate = (
+    item: ReturnType<typeof detectQRCandidates>[number]
+  ) => {
+    const { dimension, homography, candidate } = item;
+    const corners: DetectedCorners = { ...candidate.corners };
+    const raw = sampleModuleGrid(gray, homography, dimension, corners.inverted, samplingParams);
+    const baseModules = buildModulesFromRaw(raw, samplingParams);
 
-  if (detected.length === 0) {
+    let decoded = runStructuralDecode(baseModules, dimension, raw, sharpness, corners, false);
+
+    // If normal decode failed, try mirrored (transposed) QR automatically
+    if (decoded.stage !== 'decoded') {
+      const mirroredTry = runStructuralDecode(
+        baseModules,
+        dimension,
+        raw,
+        sharpness,
+        { ...corners, mirrored: true },
+        true
+      );
+      if (mirroredTry.stage === 'decoded' || (mirroredTry.formatInfo.valid && !decoded.formatInfo.valid)) {
+        decoded = mirroredTry;
+        corners.mirrored = true;
+        decoded.warnings.unshift('左右反転（ミラー）QRコードとして自動検出・補正しました。');
+      }
+    }
+
+    if (corners.inverted) {
+      decoded.warnings.unshift('白黒反転 QR コードとして自動検出・正規化しました。');
+    }
+
+    return { item, corners, raw, decoded };
+  };
+
+  let detected = detectQRCandidates(data, gray, { thorough: false });
+
+  const pickBestIndex = (list: typeof detected) => {
+    if (list.length === 0) return null;
+    if (candidateIndex > 0) {
+      const idx = Math.min(candidateIndex, list.length - 1);
+      return { idx, evaluated: decodeCandidate(list[idx]) };
+    }
+    let bestIdx = 0;
+    let bestEval = decodeCandidate(list[0]);
+    if (bestEval.decoded.stage === 'decoded') {
+      return { idx: 0, evaluated: bestEval };
+    }
+    for (let i = 1; i < list.length; i++) {
+      const ev = decodeCandidate(list[i]);
+      const evDecoded = ev.decoded.stage === 'decoded';
+      const bestDecoded = bestEval.decoded.stage === 'decoded';
+      if (
+        (evDecoded && !bestDecoded) ||
+        (!bestDecoded && ev.decoded.formatInfo.valid && !bestEval.decoded.formatInfo.valid)
+      ) {
+        bestIdx = i;
+        bestEval = ev;
+        if (evDecoded) break;
+      }
+    }
+    return { idx: bestIdx, evaluated: bestEval };
+  };
+
+  let picked = pickBestIndex(detected);
+
+  // If fast pass failed to decode, run thorough multi-angle/perspective search for still images
+  if ((!picked || picked.evaluated.decoded.stage !== 'decoded') && sourceType !== 'camera') {
+    const thoroughDetected = detectQRCandidates(data, gray, { thorough: true });
+    const thoroughPicked = pickBestIndex(thoroughDetected);
+    if (
+      thoroughPicked &&
+      (!picked ||
+        thoroughPicked.evaluated.decoded.stage === 'decoded' ||
+        (thoroughPicked.evaluated.decoded.formatInfo.valid && !picked.evaluated.decoded.formatInfo.valid))
+    ) {
+      detected = thoroughDetected;
+      picked = thoroughPicked;
+    }
+  }
+
+  if (!picked || detected.length === 0) {
     return {
       candidateCount: 0,
       candidates: [],
@@ -364,27 +441,15 @@ export function analyzeImageData(
     };
   }
 
-  const chosen = detected[Math.min(candidateIndex, detected.length - 1)];
-  const { dimension, homography, candidate } = chosen;
-  const corners = candidate.corners;
-  const raw = sampleModuleGrid(gray, homography, dimension, corners.inverted, samplingParams);
-  const baseModules = buildModulesFromRaw(raw, samplingParams);
-
-  let decoded = runStructuralDecode(baseModules, dimension, raw, sharpness, corners, false);
-
-  // If normal decode failed, try mirrored (transposed) QR automatically
-  if (decoded.stage !== 'decoded') {
-    const mirroredTry = runStructuralDecode(baseModules, dimension, raw, sharpness, { ...corners, mirrored: true }, true);
-    if (mirroredTry.stage === 'decoded' || (mirroredTry.formatInfo.valid && !decoded.formatInfo.valid)) {
-      decoded = mirroredTry;
-      corners.mirrored = true;
-      decoded.warnings.unshift('左右反転（ミラー）QRコードとして自動検出・補正しました。');
-    }
+  // Reorder so the auto-selected best candidate is at index 0 when candidateIndex === 0
+  if (candidateIndex === 0 && picked.idx > 0) {
+    const [winner] = detected.splice(picked.idx, 1);
+    detected.unshift(winner);
   }
 
-  if (corners.inverted) {
-    decoded.warnings.unshift('白黒反転 QR コードとして自動検出・正規化しました。');
-  }
+  const candidates = detected.map((d, idx) => ({ id: idx, label: d.candidate.label }));
+  const { item: chosen, corners, raw, decoded } = picked.evaluated;
+  const { dimension, homography } = chosen;
 
   const marginModules = 2;
   const rectifiedImageUrl = renderRectifiedDataUrl(data, width, height, homography, dimension, marginModules);

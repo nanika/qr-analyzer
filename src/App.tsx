@@ -4,6 +4,7 @@ import {
   Binary,
   Camera,
   CheckCircle2,
+  Crop,
   Download,
   FileCode2,
   Grid3X3,
@@ -25,6 +26,7 @@ import {
   type SamplingParams,
 } from './core/types';
 import { CameraModal } from './components/CameraModal';
+import { ImageCropModal, type CropRect } from './components/ImageCropModal';
 import { MatrixCanvas, type ViewLayer } from './components/MatrixCanvas';
 import { OverviewTab } from './components/tabs/OverviewTab';
 import { DotQualityTab } from './components/tabs/DotQualityTab';
@@ -66,6 +68,51 @@ export default function App() {
   const [erasureEnabled, setErasureEnabled] = useState(false);
   const [erasureThreshold, setErasureThreshold] = useState(1);
 
+  type CropSourceType = 'upload' | 'drop' | 'paste';
+  const [pendingCrop, setPendingCrop] = useState<{
+    objectUrl: string;
+    name: string;
+    sourceType: CropSourceType;
+    initialCrop?: CropRect;
+    isRecrop: boolean;
+  } | null>(null);
+  const [lastSourceImage, setLastSourceImage] = useState<{
+    objectUrl: string;
+    name: string;
+    sourceType: CropSourceType;
+    crop: CropRect;
+  } | null>(null);
+
+  const objectUrlsRef = useRef<{ pending: string | null; last: string | null }>({
+    pending: null,
+    last: null,
+  });
+
+  useEffect(() => {
+    objectUrlsRef.current = {
+      pending: pendingCrop?.objectUrl ?? null,
+      last: lastSourceImage?.objectUrl ?? null,
+    };
+  }, [pendingCrop, lastSourceImage]);
+
+  useEffect(() => {
+    return () => {
+      const urls = new Set(
+        [objectUrlsRef.current.pending, objectUrlsRef.current.last].filter((u): u is string => !!u)
+      );
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+
+  const clearLastSourceImage = useCallback(() => {
+    setLastSourceImage((prev) => {
+      if (prev && prev.objectUrl !== objectUrlsRef.current.pending) {
+        URL.revokeObjectURL(prev.objectUrl);
+      }
+      return null;
+    });
+  }, []);
+
   const runAnalysis = useCallback(
     (
       imageData: ImageData,
@@ -95,12 +142,13 @@ export default function App() {
 
   const loadSample = useCallback(
     (preset: SamplePreset) => {
+      clearLastSourceImage();
       setActivePresetId(preset.id);
       const { imageData, dataUrl } = generateSampleImage(preset);
       runAnalysis(imageData, dataUrl, `サンプル: ${preset.label}`, 'sample', params, 0);
-      setLayer(preset.effect === 'logo-damage' ? 'dots' : 'dots');
+      setLayer('dots');
     },
-    [params, runAnalysis]
+    [clearLastSourceImage, params, runAnalysis]
   );
 
   // Load initial demonstration sample on mount
@@ -112,38 +160,65 @@ export default function App() {
   }, []);
 
   const loadImageFile = useCallback(
-    (file: File, sourceType: QRAnalysisResult['sourceType'] = 'upload') => {
+    (file: File, sourceType: CropSourceType = 'upload') => {
       if (!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result);
-        const img = new Image();
-        img.onload = () => {
-          // Downscale extremely huge photos slightly for smooth interactive inspection
-          const maxEdge = 1400;
-          const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const c = document.createElement('canvas');
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext('2d');
-          if (!ctx) return;
-          ctx.drawImage(img, 0, 0, w, h);
-          const imageData = ctx.getImageData(0, 0, w, h);
-          setActivePresetId('');
-          runAnalysis(imageData, c.toDataURL('image/png'), file.name || 'image.png', sourceType, params, 0);
+      const objectUrl = URL.createObjectURL(file);
+      setPendingCrop((prev) => {
+        if (prev && !prev.isRecrop) {
+          URL.revokeObjectURL(prev.objectUrl);
+        }
+        return {
+          objectUrl,
+          name: file.name || 'image.png',
+          sourceType,
+          isRecrop: false,
         };
-        img.src = dataUrl;
-      };
-      reader.readAsDataURL(file);
+      });
     },
-    [params, runAnalysis]
+    []
   );
+
+  const handleCloseCropModal = useCallback(() => {
+    setPendingCrop((prev) => {
+      if (prev && !prev.isRecrop) {
+        URL.revokeObjectURL(prev.objectUrl);
+      }
+      return null;
+    });
+  }, []);
+
+  const handleConfirmCrop = useCallback(
+    (imageData: ImageData, dataUrl: string, crop: CropRect) => {
+      if (!pendingCrop) return;
+      const { objectUrl, name, sourceType, isRecrop } = pendingCrop;
+      setPendingCrop(null);
+      setLastSourceImage((prev) => {
+        if (!isRecrop && prev && prev.objectUrl !== objectUrl) {
+          URL.revokeObjectURL(prev.objectUrl);
+        }
+        return { objectUrl, name, sourceType, crop };
+      });
+      setActivePresetId('');
+      runAnalysis(imageData, dataUrl, name, sourceType, params, 0);
+    },
+    [params, pendingCrop, runAnalysis]
+  );
+
+  const handleReopenCrop = useCallback(() => {
+    if (!lastSourceImage) return;
+    setPendingCrop({
+      objectUrl: lastSourceImage.objectUrl,
+      name: lastSourceImage.name,
+      sourceType: lastSourceImage.sourceType,
+      initialCrop: lastSourceImage.crop,
+      isRecrop: true,
+    });
+  }, [lastSourceImage]);
 
   // Clipboard paste support (Ctrl+V / Cmd+V)
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (cameraOpen) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of items) {
@@ -158,7 +233,7 @@ export default function App() {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [loadImageFile]);
+  }, [cameraOpen, loadImageFile]);
 
   // Real-time threshold adjustment using cached raw samples
   const updateParam = <K extends keyof SamplingParams>(key: K, value: SamplingParams[K]) => {
@@ -271,6 +346,17 @@ export default function App() {
               <Upload size={14} />
               画像を選択
             </button>
+            {lastSourceImage && (
+              <button
+                id="btn-recrop"
+                type="button"
+                className="btn"
+                onClick={handleReopenCrop}
+              >
+                <Crop size={14} />
+                範囲を再調整
+              </button>
+            )}
             <button
               id="btn-export-json"
               type="button"
@@ -487,9 +573,22 @@ export default function App() {
         <CameraModal
           onClose={() => setCameraOpen(false)}
           onCapture={(imageData, dataUrl, label) => {
+            clearLastSourceImage();
             setActivePresetId('');
             runAnalysis(imageData, dataUrl, label, 'camera', params, 0);
           }}
+        />
+      )}
+
+      {/* Image Crop Modal */}
+      {pendingCrop && (
+        <ImageCropModal
+          key={pendingCrop.objectUrl}
+          imageUrl={pendingCrop.objectUrl}
+          fileName={pendingCrop.name}
+          initialCrop={pendingCrop.initialCrop}
+          onClose={handleCloseCropModal}
+          onConfirm={handleConfirmCrop}
         />
       )}
     </div>
