@@ -1,8 +1,18 @@
 import { encodeQR, type EncodeSegment } from './qr/encoder';
 import type { ECLevel } from './types';
 
+export type SamplePresetId =
+  | 'standard-url'
+  | 'logo-damage'
+  | 'multi-mode'
+  | 'v7-multiblock'
+  | 'wifi-sample'
+  | 'security-test'
+  | 'inverted-shadow'
+  | 'smudged-heavy';
+
 export interface SamplePreset {
-  id: string;
+  id: SamplePresetId;
   label: string;
   description: string;
   ecLevel: ECLevel;
