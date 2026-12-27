@@ -5,4 +5,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: '/qr-analyzer/',
   plugins: [react()],
+  worker: {
+    format: 'es',
+  },
 })

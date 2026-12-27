@@ -11,17 +11,18 @@ import {
   Globe,
   Grid3X3,
   Info,
+  Loader2,
   QrCode,
   ShieldAlert,
   Upload,
   XCircle,
 } from 'lucide-react';
 import {
-  analyzeImageData,
   reclassifyAnalysis,
   runErasureSimulation,
   type CandidateSummary,
-} from './core/analyze';
+} from './core/structural';
+import { analyzeImageInWorker, disposeAnalyzeWorker } from './core/analyzeWorkerClient';
 import { SAMPLE_PRESETS, generateSampleImage, type SamplePreset } from './core/samples';
 import {
   DEFAULT_SAMPLING_PARAMS,
@@ -59,6 +60,26 @@ function getSampleTranslation(preset: SamplePreset, locale: Locale): { label: st
   };
 }
 
+function resolveDynamicSourceName(
+  fallbackName: string,
+  meta: { presetId?: string; capturedAt?: Date } | undefined,
+  locale: Locale
+): string {
+  const coreT = getCoreT(locale);
+  if (meta?.presetId) {
+    const preset = SAMPLE_PRESETS.find((p) => p.id === meta.presetId);
+    if (preset) {
+      const { label } = getSampleTranslation(preset, locale);
+      return coreT('samples.prefix', { label });
+    }
+  } else if (meta?.capturedAt) {
+    return coreT('camera.sourceLabel', {
+      time: meta.capturedAt.toLocaleTimeString(toIntlLocale(locale)),
+    });
+  }
+  return fallbackName;
+}
+
 export default function App() {
   const { t, i18n } = useTranslation();
   const locale: Locale = normalizeLocaleTag(i18n.resolvedLanguage ?? i18n.language) ?? FALLBACK_LOCALE;
@@ -74,6 +95,7 @@ export default function App() {
   } | null>(null);
 
   const [analysis, setAnalysis] = useState<QRAnalysisResult | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(true);
   const [hasLastImage, setHasLastImage] = useState(false);
   const [candidates, setCandidates] = useState<CandidateSummary[]>([]);
   const [candidateIdx, setCandidateIdx] = useState(0);
@@ -86,6 +108,18 @@ export default function App() {
   const [dragActive, setDragActive] = useState(false);
   const [erasureEnabled, setErasureEnabled] = useState(false);
   const [erasureThreshold, setErasureThreshold] = useState(1);
+
+  const latestLocaleRef = useRef<Locale>(locale);
+  const latestParamsRef = useRef<SamplingParams>(params);
+  const activeJobIdRef = useRef(0);
+
+  useEffect(() => {
+    latestLocaleRef.current = locale;
+  }, [locale]);
+
+  useEffect(() => {
+    latestParamsRef.current = params;
+  }, [params]);
 
   type CropSourceType = 'upload' | 'drop' | 'paste';
   const [pendingCrop, setPendingCrop] = useState<{
@@ -116,6 +150,7 @@ export default function App() {
 
   useEffect(() => {
     return () => {
+      disposeAnalyzeWorker();
       const urls = new Set(
         [objectUrlsRef.current.pending, objectUrlsRef.current.last].filter((u): u is string => !!u)
       );
@@ -132,7 +167,7 @@ export default function App() {
     });
   }, []);
 
-  const runAnalysis = useCallback(
+  const dispatchAnalysis = useCallback(
     (
       imageData: ImageData,
       dataUrl: string,
@@ -144,6 +179,7 @@ export default function App() {
       meta?: { presetId?: string; capturedAt?: Date }
     ) => {
       const effLocale = targetLocale ?? getCurrentLocale();
+      const jobId = ++activeJobIdRef.current;
       lastImageRef.current = {
         imageData,
         dataUrl,
@@ -152,23 +188,70 @@ export default function App() {
         presetId: meta?.presetId,
         capturedAt: meta?.capturedAt,
       };
-      setHasLastImage(true);
-      const { result, candidates: cands } = analyzeImageData(
+
+      void analyzeImageInWorker({
         imageData,
-        name,
+        sourceName: name,
         sourceType,
-        dataUrl,
-        targetParams,
-        cIdx,
-        effLocale
-      );
-      setAnalysis(result);
-      setCandidates(cands);
-      setCandidateIdx(cIdx);
-      setSelectedCodewordIndex(null);
-      if (result.dimension === 0) setLayer('original');
+        originalImageUrl: dataUrl,
+        samplingParams: targetParams,
+        candidateIndex: cIdx,
+        locale: effLocale,
+      })
+        .then((outcome) => {
+          if (outcome.cancelled || activeJobIdRef.current !== jobId) return;
+
+          let finalResult = outcome.result;
+          const curLocale = latestLocaleRef.current;
+          const curParams = latestParamsRef.current;
+          const paramsChanged =
+            curParams.ambiguityMargin !== targetParams.ambiguityMargin ||
+            curParams.maxStdDev !== targetParams.maxStdDev ||
+            curParams.localAdaptivity !== targetParams.localAdaptivity;
+
+          if (curLocale !== effLocale || paramsChanged) {
+            finalResult = reclassifyAnalysis(finalResult, curParams, curLocale);
+          }
+          if (curLocale !== effLocale) {
+            const updatedName = resolveDynamicSourceName(finalResult.sourceName, meta, curLocale);
+            finalResult = { ...finalResult, sourceName: updatedName };
+            if (lastImageRef.current) {
+              lastImageRef.current.name = updatedName;
+            }
+          }
+
+          setHasLastImage(true);
+          setAnalysis(finalResult);
+          setCandidates(outcome.candidates);
+          setCandidateIdx(cIdx);
+          setSelectedCodewordIndex(null);
+          setIsAnalyzing(false);
+          if (finalResult.dimension === 0) setLayer('original');
+        })
+        .catch(() => {
+          if (activeJobIdRef.current === jobId) {
+            setIsAnalyzing(false);
+          }
+        });
     },
     []
+  );
+
+  const runAnalysis = useCallback(
+    (
+      imageData: ImageData,
+      dataUrl: string,
+      name: string,
+      sourceType: QRAnalysisResult['sourceType'],
+      targetParams: SamplingParams,
+      cIdx = 0,
+      targetLocale?: Locale,
+      meta?: { presetId?: string; capturedAt?: Date }
+    ) => {
+      setIsAnalyzing(true);
+      dispatchAnalysis(imageData, dataUrl, name, sourceType, targetParams, cIdx, targetLocale, meta);
+    },
+    [dispatchAnalysis]
   );
 
   const loadSample = useCallback(
@@ -193,13 +276,13 @@ export default function App() {
     [clearLastSourceImage, params, runAnalysis]
   );
 
-  // Load initial demonstration sample on mount
+  // Load initial demonstration sample on mount (async via Worker; no synchronous setState)
   useEffect(() => {
     const initial = SAMPLE_PRESETS.find((p) => p.id === 'logo-damage') ?? SAMPLE_PRESETS[0];
     const curLocale = getCurrentLocale();
     const { label } = getSampleTranslation(initial, curLocale);
     const { imageData, dataUrl } = generateSampleImage(initial);
-    runAnalysis(
+    dispatchAnalysis(
       imageData,
       dataUrl,
       getCoreT(curLocale)('samples.prefix', { label }),
@@ -209,34 +292,21 @@ export default function App() {
       curLocale,
       { presetId: initial.id }
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [dispatchAnalysis]);
 
   const handleSwitchLocale = useCallback(
     (next: Locale) => {
       if (next === locale) return;
+      latestLocaleRef.current = next;
       changeAppLocale(next);
-      const nextT = getCoreT(next);
 
       // Re-localize active analysis and dynamic sourceName without re-running image detection
       setAnalysis((prev) => {
         if (!prev) return prev;
         const reclassified = reclassifyAnalysis(prev, params, next);
-        let updatedSourceName = reclassified.sourceName;
-        const meta = lastImageRef.current;
-        if (meta?.presetId) {
-          const preset = SAMPLE_PRESETS.find((p) => p.id === meta.presetId);
-          if (preset) {
-            const { label } = getSampleTranslation(preset, next);
-            updatedSourceName = nextT('samples.prefix', { label });
-            meta.name = updatedSourceName;
-          }
-        } else if (meta?.capturedAt) {
-          updatedSourceName = nextT('camera.sourceLabel', {
-            time: meta.capturedAt.toLocaleTimeString(toIntlLocale(next)),
-          });
-          meta.name = updatedSourceName;
-        }
+        const meta = lastImageRef.current ?? undefined;
+        const updatedSourceName = resolveDynamicSourceName(reclassified.sourceName, meta, next);
+        if (meta) meta.name = updatedSourceName;
         return { ...reclassified, sourceName: updatedSourceName };
       });
     },
@@ -319,6 +389,7 @@ export default function App() {
   // Real-time threshold adjustment using cached raw samples
   const updateParam = <K extends keyof SamplingParams>(key: K, value: SamplingParams[K]) => {
     const next = { ...params, [key]: value };
+    latestParamsRef.current = next;
     setParams(next);
     if (analysis && analysis._rawSamples) {
       setAnalysis(reclassifyAnalysis(analysis, next, locale));
@@ -520,29 +591,40 @@ export default function App() {
       )}
 
       {/* Status Banner */}
-      {analysis && (
+      {(analysis || isAnalyzing) && (
         <div className="status-bar">
-          <div className={`status-pill ${statusTone}`}>
+          <div className={`status-pill ${isAnalyzing ? '' : statusTone}`}>
             <div className="status-left">
-              {analysis.stage === 'decoded' ? (
-                <CheckCircle2 size={15} />
-              ) : (
-                <XCircle size={15} />
-              )}
-              <span>{analysis.stageMessage}</span>
-            </div>
-            <div className="status-meta">
-              {analysis.quality && (
+              {isAnalyzing ? (
                 <>
-                  <span>{t('status.black', { count: analysis.quality.dotCounts.black })}</span>
-                  <span>{t('status.white', { count: analysis.quality.dotCounts.white })}</span>
-                  <span style={{ color: analysis.quality.dotCounts.ambiguous > 0 ? '#b45309' : undefined, fontWeight: analysis.quality.dotCounts.ambiguous > 0 ? 700 : 400 }}>
-                    {t('status.ambiguous', { count: analysis.quality.dotCounts.ambiguous })}
-                  </span>
+                  <Loader2 size={15} className="spin" />
+                  <span>{t('status.analyzing')}</span>
                 </>
-              )}
-              <span>{analysis.elapsedMs.toFixed(1)} ms</span>
+              ) : analysis ? (
+                <>
+                  {analysis.stage === 'decoded' ? (
+                    <CheckCircle2 size={15} />
+                  ) : (
+                    <XCircle size={15} />
+                  )}
+                  <span>{analysis.stageMessage}</span>
+                </>
+              ) : null}
             </div>
+            {!isAnalyzing && analysis && (
+              <div className="status-meta">
+                {analysis.quality && (
+                  <>
+                    <span>{t('status.black', { count: analysis.quality.dotCounts.black })}</span>
+                    <span>{t('status.white', { count: analysis.quality.dotCounts.white })}</span>
+                    <span style={{ color: analysis.quality.dotCounts.ambiguous > 0 ? '#b45309' : undefined, fontWeight: analysis.quality.dotCounts.ambiguous > 0 ? 700 : 400 }}>
+                      {t('status.ambiguous', { count: analysis.quality.dotCounts.ambiguous })}
+                    </span>
+                  </>
+                )}
+                <span>{analysis.elapsedMs.toFixed(1)} ms</span>
+              </div>
+            )}
           </div>
         </div>
       )}

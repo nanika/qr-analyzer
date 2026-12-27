@@ -59,6 +59,7 @@ export const en = {
     labelInverted: 'QR #{{index}} (V{{version}}, {{dimension}}×{{dimension}}, Inverted)',
   },
   status: {
+    analyzing: 'Analyzing image…',
     black: 'Black:{{count}}',
     white: 'White:{{count}}',
     ambiguous: 'Ambiguous:{{count}}',

@@ -1101,3 +1101,13 @@ dialog.modal-dialog::backdrop {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}

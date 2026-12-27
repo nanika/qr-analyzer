@@ -1,5 +1,5 @@
 import type { DotClass, ModuleSample, QuietZoneInfo, SamplingParams } from '../types';
-import { applyHomography } from './detect';
+import { applyHomography } from './homography';
 import { computeOtsuThreshold, getLocalMean, sampleGrayBilinear, type GrayImage } from './preprocess';
 
 export interface RawSampleGrid {

@@ -57,6 +57,7 @@ export const ja: TranslationDict = {
     labelInverted: 'QR #{{index}} (V{{version}}, {{dimension}}×{{dimension}}, 反転)',
   },
   status: {
+    analyzing: '画像を解析中…',
     black: '黒:{{count}}',
     white: '白:{{count}}',
     ambiguous: '不明瞭:{{count}}',
