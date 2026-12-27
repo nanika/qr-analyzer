@@ -134,7 +134,6 @@ export const ja: TranslationDict = {
     },
   },
   camera: {
-    dialogAria: 'カメラ撮影',
     title: 'カメラで QR コードを撮影',
     closeAria: '閉じる',
     unavailableTitle: 'カメラを利用できません',

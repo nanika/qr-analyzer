@@ -136,7 +136,6 @@ export const en = {
     },
   },
   camera: {
-    dialogAria: 'Camera capture',
     title: 'Capture QR Code with Camera',
     closeAria: 'Close',
     unavailableTitle: 'Camera unavailable',

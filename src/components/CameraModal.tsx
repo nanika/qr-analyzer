@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Camera, RefreshCw, X } from 'lucide-react';
 import { estimateSharpness, rgbaToGray } from '../core/image/preprocess';
@@ -15,11 +15,27 @@ type CameraError =
 
 export function CameraModal({ onClose, onCapture }: CameraModalProps) {
   const { t } = useTranslation();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const closingRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
   const [error, setError] = useState<CameraError | null>(null);
   const [sharpness, setSharpness] = useState<number>(0);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    closingRef.current = false;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      closingRef.current = true;
+      if (dialog.open) dialog.close();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +107,11 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
         ? t('camera.startFailed', { message: error.message })
         : t('camera.accessDenied');
 
+  const handleRequestClose = () => {
+    closingRef.current = true;
+    onClose();
+  };
+
   const handleCapture = () => {
     const v = videoRef.current;
     if (!v || v.videoWidth === 0) return;
@@ -102,6 +123,7 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
     ctx.drawImage(v, 0, 0);
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/png');
+    closingRef.current = true;
     onCapture(imageData, dataUrl, new Date());
     onClose();
   };
@@ -115,59 +137,70 @@ export function CameraModal({ onClose, onCapture }: CameraModalProps) {
   const sharpClass = sharpness > 450 ? 'badge-ok' : sharpness > 160 ? 'badge-neutral' : 'badge-warn';
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t('camera.dialogAria')}>
-      <div className="modal-card">
-        <div className="panel-header">
-          <div className="panel-title">
-            <Camera size={15} />
-            {t('camera.title')}
-          </div>
-          <button type="button" className="btn btn-sm btn-icon" onClick={onClose} aria-label={t('camera.closeAria')}>
-            <X size={15} />
-          </button>
-        </div>
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog modal-dialog-compact"
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (!closingRef.current) onClose();
+      }}
+    >
+      <div className="panel-header">
+        <h2 id={titleId} className="panel-title" style={{ margin: 0 }}>
+          <Camera size={15} />
+          {t('camera.title')}
+        </h2>
+        <button
+          type="button"
+          className="btn btn-sm btn-icon"
+          onClick={handleRequestClose}
+          aria-label={t('camera.closeAria')}
+        >
+          <X size={15} />
+        </button>
+      </div>
 
-        <div className="camera-viewport">
-          {errorMessage ? (
-            <div style={{ padding: 24, color: '#f8fafc', textAlign: 'center', marginTop: '20%' }}>
-              <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{t('camera.unavailableTitle')}</p>
-              <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>{errorMessage}</p>
-            </div>
-          ) : (
-            <>
-              <video ref={videoRef} playsInline muted />
-              <div className="camera-guide" />
-            </>
-          )}
-        </div>
-
-        <div className="modal-footer">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
-            >
-              <RefreshCw size={13} />
-              {t('camera.switchCamera')}
-            </button>
-            {!error && (
-              <span className={`badge ${sharpClass}`}>
-                {t('camera.sharpnessLabel', { label: sharpLabel, value: sharpness })}
-              </span>
-            )}
+      <div className="camera-viewport">
+        {errorMessage ? (
+          <div style={{ padding: 24, color: '#f8fafc', textAlign: 'center', marginTop: '20%' }}>
+            <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{t('camera.unavailableTitle')}</p>
+            <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>{errorMessage}</p>
           </div>
+        ) : (
+          <>
+            <video ref={videoRef} playsInline muted />
+            <div className="camera-guide" />
+          </>
+        )}
+      </div>
+
+      <div className="modal-footer">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={handleCapture}
-            disabled={!!error}
+            className="btn btn-sm"
+            onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
           >
-            <Camera size={14} />
-            {t('camera.captureAndAnalyze')}
+            <RefreshCw size={13} />
+            {t('camera.switchCamera')}
           </button>
+          {!error && (
+            <span className={`badge ${sharpClass}`}>
+              {t('camera.sharpnessLabel', { label: sharpLabel, value: sharpness })}
+            </span>
+          )}
         </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={handleCapture}
+          disabled={!!error}
+          autoFocus
+        >
+          <Camera size={14} />
+          {t('camera.captureAndAnalyze')}
+        </button>
       </div>
-    </div>
+    </dialog>
   );
 }

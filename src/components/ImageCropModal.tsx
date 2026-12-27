@@ -56,6 +56,7 @@ export function ImageCropModal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    confirmedRef.current = false;
     if (!dialog.open) {
       dialog.showModal();
     }
